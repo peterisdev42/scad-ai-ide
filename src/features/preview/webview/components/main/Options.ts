@@ -1,7 +1,8 @@
 import { consume } from '@lit/context'
 import { css, html, LitElement } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import { CameraMode, BuildPlateOrigin, Environment, RenderMode, ViewOptions, ViewOptionsContext, viewOptionsContext } from '../../contexts/ViewOptionsContext'
+import { CameraMode, BuildPlateOrigin, Environment, ViewOptions, ViewOptionsContext, viewOptionsContext } from '../../contexts/ViewOptionsContext'
+import { modelContext, type ModelContext } from '../../contexts/ModelContext'
 import type { IconButton } from '../atoms/IconButton'
 import '../atoms/Icon'
 import '../atoms/IconButton'
@@ -21,6 +22,9 @@ export class Options extends LitElement {
             right: 16px;
             display: flex;
             flex-direction: row;
+            flex-wrap: wrap;
+            max-width: calc(100% - 100px);
+            justify-content: flex-end;
             align-items: flex-start;
             gap: 8px;
             z-index: 10;
@@ -41,6 +45,10 @@ export class Options extends LitElement {
     @consume({ context: viewOptionsContext, subscribe: true })
     @state()
     private viewSettings!: ViewOptionsContext
+
+    @consume({ context: modelContext, subscribe: true })
+    @state()
+    private model?: ModelContext
 
     private set<K extends keyof ViewOptions>(key: K, value: ViewOptions[K]) {
         this.viewSettings.set(key, value)
@@ -75,19 +83,7 @@ export class Options extends LitElement {
             </div>
 
             <div class="group">
-                <scad-icon-button label="Solid" toggleable .checked=${get('renderMode') === RenderMode.Solid} @change=${() => this.set('renderMode', RenderMode.Solid)}>
-                    <scad-icon name="render-solid"></scad-icon>
-                </scad-icon-button>
-                <scad-icon-button label="X-Ray" toggleable .checked=${get('renderMode') === RenderMode.XRay} @change=${() => this.set('renderMode', RenderMode.XRay)}>
-                    <scad-icon name="render-xray"></scad-icon>
-                </scad-icon-button>
-                <scad-icon-button label="Wireframe" toggleable .checked=${get('renderMode') === RenderMode.Wireframe} @change=${() => this.set('renderMode', RenderMode.Wireframe)}>
-                    <scad-icon name="render-wireframe"></scad-icon>
-                </scad-icon-button>
-            </div>
-
-            <div class="group">
-                <scad-icon-button label="Toggle Shadows" toggleable .checked=${get('shadows')} @change=${() => this.set('shadows', !get('shadows'))}>
+                <scad-icon-button label=${this.model?.format === 'csgp' ? 'Shadows require Full Render' : 'Toggle Shadows'} .disabled=${this.model?.format === 'csgp'} toggleable .checked=${get('shadows')} @change=${() => this.set('shadows', !get('shadows'))}>
                     <scad-icon name="shadows"></scad-icon>
                 </scad-icon-button>
             </div>

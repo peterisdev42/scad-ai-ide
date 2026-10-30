@@ -1,7 +1,10 @@
+import { readCsgPartHints, type CsgPartHint } from '../../../../core/preview/csgParts'
 import { notifications, confirmDeleteParameterSet } from '../../../../platform/notifications'
 import { randomBytes } from 'node:crypto'
 import { ScadClient } from '../services/ScadClient'
+import { EmptyModelError } from '../services/previewEligibility'
 import { showRenderError } from '../services/renderError'
+import { syntaxErrorMessage } from '../services/renderDiagnostics'
 import { Disposable, Memento, ProgressLocation, Uri, Webview, WebviewPanel, env, window, workspace } from 'vscode'
 import * as os from 'os'
 import * as path from 'path'
@@ -9,14 +12,23 @@ import * as cp from 'child_process'
 import { ExtensionToWebviewMessage } from '../../shared/types/ExtensionToWebviewMessage'
 import { ModelFormat } from '../../shared/types/ModelFormat'
 import { WebviewToExtensionMessage } from '../../shared/types/WebviewToExtensionMessage'
-import { ScadSession } from '../core/ScadSession'
+import type { PreviewSession } from '../core/PreviewSession'
+import { queryMeshTopology } from '../../../../core/formats/meshTopology'
 
 export class ScadWebviewPanel {
     private readonly panel: WebviewPanel
     private disposables: Disposable[] = []
     private isWebviewReady: boolean = false
     private disposed = false
-    private lastRender: { base64Data: string; format: ModelFormat } | undefined
+    private previewMessage: { type: 'emptyModel' | 'renderError' | 'previewIssue'; message: string } | undefined
+    private lastRender: { base64Data: string; format: ModelFormat; modelVersion: number } | undefined
+    private awaitingRender = false
+    private modelVersion = 0
+    private topologyController?: AbortController
+    private partHintsController?: AbortController
+    private partHintsCache?: { model: object; hints: CsgPartHint[] }
+    private partHintsPending?: object
+    private renderParameters: Record<string, string | number | boolean | number[]> = {}
 
     private get sceneStateKey(): string {
         return `openscad.scene.${this.session.documentUri.toString()}`
@@ -25,7 +37,7 @@ export class ScadWebviewPanel {
     constructor(
         panel: WebviewPanel,
         private readonly extensionUri: Uri,
-        private readonly session: ScadSession,
+        private readonly session: PreviewSession,
         private readonly workspaceState: Memento,
     ) {
         this.panel = panel
@@ -48,27 +60,86 @@ export class ScadWebviewPanel {
                             this.isWebviewReady = true
                             this.pushInitialState()
                             return
+                        case 'setPartColors': {
+                            if (!message.enabled) {
+                                this.partHintsController?.abort()
+                                this.partHintsPending = undefined
+                                return
+                            }
+                            const model = this.lastRender
+                            if (!model || this.awaitingRender || model.modelVersion !== message.modelVersion || this.session.sourceFormat || !workspace.isTrusted) return
+                            if (this.partHintsCache?.model === model) {
+                                this.postMessage({ type: 'partHints', modelVersion: model.modelVersion, hints: this.partHintsCache.hints })
+                                return
+                            }
+                            if (this.partHintsPending === model) return
+                            this.partHintsController?.abort()
+                            const controller = (this.partHintsController = new AbortController())
+                            this.partHintsPending = model
+                            const started = performance.now()
+                            try {
+                                const buffer = await ScadClient.render(this.session.documentUri.fsPath, { $preview: this.session.previewMode === 'preview', ...this.renderParameters }, 'csg', undefined, `${this.session.documentUri.toString()}:part-colors`, undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(2500)]))
+                                const hints = readCsgPartHints(buffer.toString('utf8'))
+                                if (!controller.signal.aborted && !this.disposed && !this.awaitingRender && this.lastRender === model) {
+                                    this.partHintsCache = { model, hints }
+                                    this.postMessage({ type: 'partHints', modelVersion: model.modelVersion, hints })
+                                    ScadClient.outputChannel?.appendLine(`[Part colors] CSG metadata: ${buffer.length} bytes, ${hints.length} groups, ${(performance.now() - started).toFixed(1)} ms`)
+                                }
+                            } catch (error) {
+                                if (!controller.signal.aborted && !this.disposed && this.lastRender === model) {
+                                    this.partHintsCache = { model, hints: [] }
+                                    this.postMessage({ type: 'partHints', modelVersion: model.modelVersion, hints: [] })
+                                    ScadClient.outputChannel?.appendLine(`[Part colors] Using geometry fallback: ${String(error)}`)
+                                }
+                            } finally {
+                                if (this.partHintsController === controller) this.partHintsPending = undefined
+                            }
+                            return
+                        }
+                        case 'queryTopology': {
+                            const model = this.lastRender
+                            if (!model || model.modelVersion !== message.modelVersion) return
+                            this.topologyController?.abort()
+                            const controller = (this.topologyController = new AbortController())
+                            try {
+                                if (model.format === ModelFormat.PreviewScene) throw new Error('Image-based preview has no final edge/vertex topology. Use Full Render.')
+                                const geometry = await queryMeshTopology(model.base64Data, model.format, controller.signal, message.planes)
+                                if (!controller.signal.aborted && this.lastRender === model) this.postMessage({ type: 'topology', modelVersion: message.modelVersion, geometry })
+                            } catch (error) {
+                                if (!controller.signal.aborted && this.lastRender === model) this.postMessage({ type: 'topology', modelVersion: message.modelVersion, error: error instanceof Error ? error.message : String(error) })
+                            }
+                            return
+                        }
+                        case 'previewPerformance':
+                            if (!this.awaitingRender && message.modelVersion === this.lastRender?.modelVersion) this.session.acceptPerformance?.(message.timings)
+                            return
+                        case 'frameReady':
+                            if (!this.awaitingRender && message.modelVersion === this.lastRender?.modelVersion && ['webgpu', 'webgl2'].includes(message.graphics) && Number.isFinite(message.elapsedMs)) this.session.acceptFrame?.(message.graphics, message.elapsedMs)
+                            return
+                        case 'setPreviewMode':
+                            if (message.mode === 'preview' || message.mode === 'render') this.session.setPreviewMode?.(message.mode)
+                            return
                         case 'parameterChanged':
-                            this.session.updateParameterValue(message.name, message.value)
+                            this.session.updateParameterValue?.(message.name, message.value)
                             return
                         case 'saveParameterSet':
-                            await this.session.saveParameterSet(message.name)
+                            await this.session.saveParameterSet?.(message.name)
                             return
                         case 'promptSaveParameterSet': {
                             const name = await window.showInputBox({ prompt: 'Enter new parameter set name:', placeHolder: 'Preset Name' })
                             if (name?.trim()) {
-                                await this.session.saveParameterSet(name.trim())
+                                await this.session.saveParameterSet?.(name.trim())
                             }
                             return
                         }
                         case 'deleteParameterSet': {
                             if (await confirmDeleteParameterSet(message.name)) {
-                                await this.session.deleteParameterSet(message.name)
+                                await this.session.deleteParameterSet?.(message.name)
                             }
                             return
                         }
                         case 'applyParameterSet':
-                            this.session.applyParameterSet(message.name)
+                            this.session.applyParameterSet?.(message.name)
                             return
                         case 'exportModel':
                             await this.exportModel()
@@ -91,13 +162,26 @@ export class ScadWebviewPanel {
             this.disposables,
         )
 
+        this.session.onBackendChanged?.(
+            (backend) => {
+                this.postMessage({ type: 'previewBackend', backend })
+            },
+            null,
+            this.disposables,
+        )
+
         // Subscribe to session events
         this.session.onRenderStarted(
             () => {
+                this.awaitingRender = true
+                this.partHintsController?.abort()
+                this.partHintsCache = undefined
+                this.partHintsPending = undefined
+                this.pushPreviewMode()
                 this.postMessage({
                     type: 'loadingState',
                     loading: true,
-                    message: 'Generating model...',
+                    message: this.session.sourceFormat ? 'Loading model...' : this.session.previewMode === 'preview' ? 'Generating CSG preview...' : 'Generating model...',
                 })
             },
             null,
@@ -106,7 +190,7 @@ export class ScadWebviewPanel {
 
         this.session.onRenderCompleted(
             ({ buffer, format }) => {
-                if (buffer.toString() === 'loading') {
+                if (buffer.length === 7 && buffer.toString() === 'loading') {
                     this.postMessage({
                         type: 'loadingState',
                         loading: true,
@@ -115,12 +199,21 @@ export class ScadWebviewPanel {
                     return
                 }
 
+                this.awaitingRender = false
+                this.previewMessage = undefined
+                const encodeStarted = performance.now()
                 const base64Data = buffer.toString('base64')
-                this.lastRender = { base64Data, format }
+                this.session.acceptPerformance?.({ encodeMs: performance.now() - encodeStarted })
+                const modelVersion = ++this.modelVersion
+                this.topologyController?.abort()
+                this.lastRender = { base64Data, format, modelVersion }
+                this.renderParameters = Object.fromEntries(Object.entries(this.session.currentOverrides ?? {}).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]))
                 this.postMessage({
                     type: 'update',
                     content: base64Data,
                     format,
+                    modelVersion,
+                    csgPartsAvailable: !this.session.sourceFormat,
                 })
             },
             null,
@@ -129,6 +222,19 @@ export class ScadWebviewPanel {
 
         this.session.onRenderError(
             (err) => {
+                const syntaxMessage = this.session.sourceFormat ? undefined : syntaxErrorMessage(err)
+                if (!(err instanceof EmptyModelError) && this.session.previewMode === 'preview') {
+                    this.previewMessage = { type: 'previewIssue', message: syntaxMessage ?? err.message }
+                    this.postMessage({ type: 'loadingState', loading: false })
+                    this.postMessage(this.previewMessage)
+                    return
+                }
+                if (err instanceof EmptyModelError || syntaxMessage) {
+                    this.lastRender = undefined
+                    this.previewMessage = { type: syntaxMessage ? 'renderError' : 'emptyModel', message: syntaxMessage ?? err.message }
+                    this.postMessage(this.previewMessage)
+                    return
+                }
                 // Clear the loading spinner so the webview doesn't hang indefinitely.
                 this.postMessage({
                     type: 'loadingState',
@@ -136,7 +242,8 @@ export class ScadWebviewPanel {
                 })
 
                 const msg = err.message
-                void showRenderError(err, () => ScadClient.outputChannel.show(), this.session.documentUri.toString())
+                if (this.session.sourceFormat) void notifications.previewError(err, this.session.documentUri.toString())
+                else void showRenderError(err, () => ScadClient.outputChannel.show(), this.session.documentUri.toString())
 
                 // Keep the full error and recovery guidance in the webview log panel.
                 if (this.isWebviewReady) {
@@ -229,6 +336,7 @@ export class ScadWebviewPanel {
     }
 
     private pushInitialState() {
+        this.pushPreviewMode()
         // Send the persisted scene snapshot first so the webview can hydrate
         // before any other state arrives. `null` means "no saved scene" — the
         // webview falls back to its built-in default scene.
@@ -255,13 +363,22 @@ export class ScadWebviewPanel {
         // both when the tab first loads (race condition where the render may have
         // completed before the webview was ready) and on tab re-focus (where
         // VSCode destroys and recreates the webview content).
+        if (this.previewMessage && this.previewMessage.type !== 'previewIssue') this.postMessage(this.previewMessage)
         if (this.lastRender) {
             this.postMessage({
                 type: 'update',
                 content: this.lastRender.base64Data,
                 format: this.lastRender.format,
+                modelVersion: this.lastRender.modelVersion,
+                csgPartsAvailable: !this.session.sourceFormat,
             })
         }
+        if (this.previewMessage?.type === 'previewIssue') this.postMessage(this.previewMessage)
+    }
+
+    private pushPreviewMode() {
+        if (this.session.renderBackend) this.postMessage({ type: 'previewBackend', backend: this.session.renderBackend })
+        if (this.session.setPreviewMode) this.postMessage({ type: 'previewMode', mode: this.session.previewMode ?? 'render' })
     }
 
     private async exportModel() {
@@ -270,14 +387,14 @@ export class ScadWebviewPanel {
                 {
                     value: ModelFormat.ThreeMF,
                     label: '3MF',
-                    description: 'Supports colors but requires OpenSCAD Nightly.',
+                    description: this.session.sourceFormat ? 'Save a copy of the original 3MF model.' : 'Supports colors but requires OpenSCAD Nightly.',
                 },
                 {
                     value: ModelFormat.STL,
                     label: 'STL',
                     description: 'Universally supported.',
                 },
-            ] as const,
+            ].filter((option) => !this.session.sourceFormat || option.value === this.session.sourceFormat),
             {
                 title: 'Select Export Format',
             },
@@ -292,7 +409,7 @@ export class ScadWebviewPanel {
         const activeSetName = this.session.activeSetName
         const appendix = activeSetName ? ` - ${activeSetName.replace(/[^a-z0-9 _-]/gi, '_')}` : ''
 
-        const defaultUri = Uri.file(this.session.documentUri.fsPath.replace(/\.scad$/i, `${appendix}.${format.value}`))
+        const defaultUri = Uri.file(this.session.documentUri.fsPath.replace(/\.(?:scad|csg|stl|3mf)$/i, `${appendix}.${format.value}`))
 
         const filters = {
             [format.label]: [format.value],
@@ -337,7 +454,7 @@ export class ScadWebviewPanel {
                 async () => {
                     const config = workspace.getConfiguration('scad-ai-ide.preview')
                     const formatValue = config.get<string>('format') || 'stl'
-                    const format = formatValue === 'stl' ? ModelFormat.STL : ModelFormat.ThreeMF
+                    const format = this.session.sourceFormat ?? (formatValue === 'stl' ? ModelFormat.STL : ModelFormat.ThreeMF)
 
                     const buffer = await this.session.exportFormat(format)
 
@@ -372,8 +489,11 @@ export class ScadWebviewPanel {
     }
 
     public dispose() {
+        this.topologyController?.abort()
         if (this.disposed) return
         this.disposed = true
+        this.partHintsController?.abort()
+        this.partHintsCache = undefined
         this.panel.dispose()
         while (this.disposables.length) {
             const x = this.disposables.pop()
