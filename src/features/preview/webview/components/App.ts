@@ -408,13 +408,14 @@ export class App extends LitElement {
                         frameReady: (graphics, elapsedMs) => this.bridge.frameReady(message.modelVersion ?? 0, graphics, elapsedMs),
                         isLoading: false,
                         previewError: undefined,
+                        openProblemSource: undefined,
                     }
                 } else {
                     this.bridge.reportError('No content in update message')
                 }
                 break
             case 'previewIssue':
-                this.modelContext = { ...this.modelContext, isLoading: false, previewError: message.message }
+                this.modelContext = { ...this.modelContext, isLoading: false, previewError: message.message, openProblemSource: message.canOpenSource ? () => this.bridge.openProblemSource() : undefined }
                 break
             case 'updateParameters':
                 if (message.parameters) {
@@ -438,7 +439,7 @@ export class App extends LitElement {
                 this.logController.processLoadingState(false)
                 // A real rendering error belongs to the same status dock as
                 // viewer errors, not the non-error empty-model placeholder.
-                this.modelContext = { ...this.modelContext, base64Data: null, format: null, isLoading: false, previewError: message.message }
+                this.modelContext = { ...this.modelContext, base64Data: null, format: null, isLoading: false, previewError: message.message, openProblemSource: message.canOpenSource ? () => this.bridge.openProblemSource() : undefined }
                 break
             case 'loadingState':
                 this.logController.processLoadingState(message.loading)
@@ -507,7 +508,7 @@ export class App extends LitElement {
             <scad-split-layout split="horizontal" fixed-pane="end" handle-position=${bottomPanel ? this.debugPanelSize : '100%'} @vsc-split-layout-change=${(e: CustomEvent) => this.handleResize('bottom', e)}>
                 <scad-split-layout slot="start" split="vertical" fixed-pane="end" handle-position=${sidePanel ? this.parameterPanelSize : '100%'} @vsc-split-layout-change=${(e: CustomEvent) => this.handleResize('right', e)}>
                     <div slot="start" style="position:relative;width:100%;height:100%;">
-                        <scad-preview @renderer-restarting=${(event:CustomEvent<{properties:Map<string,ObjectProperties>}>)=>{this.pendingProperties=event.detail.properties;this._stageWired=false;this.requestUpdate()}} @stage-ready=${() => this.requestUpdate()}></scad-preview>
+                        <scad-preview @preview-error=${(event: CustomEvent<{ message: string; modelVersion?: number }>) => this.bridge.reportError(event.detail.message, event.detail.modelVersion)} @renderer-restarting=${(event:CustomEvent<{properties:Map<string,ObjectProperties>}>)=>{this.pendingProperties=event.detail.properties;this._stageWired=false;this.requestUpdate()}} @stage-ready=${() => this.requestUpdate()}></scad-preview>
                         <scad-toolbar @clear-measurements=${this.clearMeasurements}></scad-toolbar>
                         <scad-options @reset-view=${() => this.previewEl?.stage?.resetView()}></scad-options>
                     </div>

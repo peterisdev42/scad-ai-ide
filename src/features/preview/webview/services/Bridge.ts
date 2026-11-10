@@ -108,11 +108,14 @@ export class Bridge {
         this.post({ type: 'persistScene', snapshot })
     }
 
-    public reportError(error: unknown) {
+    public openProblemSource() { this.post({ type: 'openProblemSource' }) }
+
+    public reportError(error: unknown, modelVersion?: number) {
         console.error('[OpenSCAD Preview]', error)
         this.post({
             type: 'error',
-            message: error?.toString(),
+            message: String(error),
+            modelVersion,
         })
     }
 

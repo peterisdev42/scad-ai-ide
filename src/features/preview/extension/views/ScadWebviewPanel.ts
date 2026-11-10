@@ -5,6 +5,8 @@ import { randomBytes } from 'node:crypto'
 import { ScadClient } from '../services/ScadClient'
 import { EmptyModelError } from '../services/previewEligibility'
 import { showRenderError } from '../services/renderError'
+import type { PreviewSourceProblems } from '../services/PreviewSourceProblems'
+import { PreviewProblems } from '../services/PreviewProblems'
 import { syntaxErrorMessage } from '../services/renderDiagnostics'
 import { Disposable, Memento, ProgressLocation, Uri, Webview, WebviewPanel, env, window, workspace } from 'vscode'
 import * as os from 'os'
@@ -17,6 +19,7 @@ import type { PreviewSession } from '../core/PreviewSession'
 import { queryMeshTopology } from '../../../../core/formats/meshTopology'
 
 export class ScadWebviewPanel {
+    private readonly problems: PreviewProblems
     private readonly panel: WebviewPanel
     private disposables: Disposable[] = []
     private isWebviewReady: boolean = false
@@ -40,8 +43,11 @@ export class ScadWebviewPanel {
         private readonly extensionUri: Uri,
         private readonly session: PreviewSession,
         private readonly workspaceState: Memento,
+        sourceProblems: PreviewSourceProblems,
     ) {
         this.panel = panel
+        this.problems = new PreviewProblems(session.documentUri, sourceProblems)
+        this.disposables.push(this.problems)
         this.disposables.push(memoryCaches.register(`Preview part metadata: ${session.documentUri.toString()}`, () => ({ hints: this.partHintsCache?.hints ?? [] }), () => {
             this.partHintsController?.abort()
             this.partHintsCache = undefined
@@ -65,6 +71,9 @@ export class ScadWebviewPanel {
                         case 'ready':
                             this.isWebviewReady = true
                             this.pushInitialState()
+                            return
+                        case 'openProblemSource':
+                            await this.problems.openSource()
                             return
                         case 'setPartColors': {
                             if (!message.enabled) {
@@ -120,7 +129,10 @@ export class ScadWebviewPanel {
                             if (!this.awaitingRender && message.modelVersion === this.lastRender?.modelVersion) this.session.acceptPerformance?.(message.timings)
                             return
                         case 'frameReady':
-                            if (!this.awaitingRender && message.modelVersion === this.lastRender?.modelVersion && ['webgpu', 'webgl2'].includes(message.graphics) && Number.isFinite(message.elapsedMs)) this.session.acceptFrame?.(message.graphics, message.elapsedMs)
+                            if (!this.awaitingRender && message.modelVersion === this.lastRender?.modelVersion && ['webgpu', 'webgl2'].includes(message.graphics) && Number.isFinite(message.elapsedMs)) {
+                                this.problems.clear('view')
+                                this.session.acceptFrame?.(message.graphics, message.elapsedMs)
+                            }
                             return
                         case 'setPreviewMode':
                             if (message.mode === 'preview' || message.mode === 'render') this.session.setPreviewMode?.(message.mode)
@@ -155,10 +167,13 @@ export class ScadWebviewPanel {
                             await this.workspaceState.update(this.sceneStateKey, message.snapshot)
                             return
                         case 'error':
+                            if (message.modelVersion !== undefined && (this.awaitingRender || message.modelVersion !== this.lastRender?.modelVersion)) return
+                            this.problems.report(message.message, 'view')
                             void notifications.previewError(message.message, this.session.documentUri.toString())
                             return
                     }
                 } catch (error) {
+                    this.problems.report(error, 'view')
                     void notifications.previewError(error, this.session.documentUri.toString())
                 }
             },
@@ -177,6 +192,7 @@ export class ScadWebviewPanel {
         // Subscribe to session events
         this.session.onRenderStarted(
             () => {
+                this.problems.beginRender()
                 this.awaitingRender = true
                 this.partHintsController?.abort()
                 this.partHintsCache = undefined
@@ -203,6 +219,7 @@ export class ScadWebviewPanel {
                     return
                 }
 
+                this.problems.clear('render')
                 this.awaitingRender = false
                 this.previewMessage = undefined
                 const encodeStarted = performance.now()
@@ -226,17 +243,18 @@ export class ScadWebviewPanel {
 
         this.session.onRenderError(
             (err) => {
+                this.problems.report(err, 'render')
                 const syntaxMessage = this.session.sourceFormat ? undefined : syntaxErrorMessage(err)
                 if (!(err instanceof EmptyModelError) && this.session.previewMode === 'preview') {
                     this.previewMessage = { type: 'previewIssue', message: syntaxMessage ?? err.message }
                     this.postMessage({ type: 'loadingState', loading: false })
-                    this.postMessage(this.previewMessage)
+                    this.postMessage({ ...this.previewMessage, canOpenSource: this.problems.hasSourceProblem })
                     return
                 }
                 if (err instanceof EmptyModelError || syntaxMessage) {
                     this.lastRender = undefined
                     this.previewMessage = { type: syntaxMessage ? 'renderError' : 'emptyModel', message: syntaxMessage ?? err.message }
-                    this.postMessage(this.previewMessage)
+                    this.postMessage({ ...this.previewMessage, canOpenSource: this.problems.hasSourceProblem })
                     return
                 }
                 // Clear the loading spinner so the webview doesn't hang indefinitely.
@@ -246,6 +264,8 @@ export class ScadWebviewPanel {
                 })
 
                 const msg = err.message
+                this.previewMessage = { type: 'previewIssue', message: msg }
+                this.postMessage({ ...this.previewMessage, canOpenSource: this.problems.hasSourceProblem })
                 if (this.session.sourceFormat) void notifications.previewError(err, this.session.documentUri.toString())
                 else void showRenderError(err, () => ScadClient.outputChannel.show(), this.session.documentUri.toString())
 
@@ -369,7 +389,7 @@ export class ScadWebviewPanel {
         // both when the tab first loads (race condition where the render may have
         // completed before the webview was ready) and on tab re-focus (where
         // VSCode destroys and recreates the webview content).
-        if (this.previewMessage && this.previewMessage.type !== 'previewIssue') this.postMessage(this.previewMessage)
+        if (this.previewMessage && this.previewMessage.type !== 'previewIssue') this.postMessage({ ...this.previewMessage, canOpenSource: this.problems.hasSourceProblem })
         if (this.lastRender) {
             this.postMessage({
                 type: 'update',
@@ -379,7 +399,7 @@ export class ScadWebviewPanel {
                 csgPartsAvailable: !this.session.sourceFormat,
             })
         }
-        if (this.previewMessage?.type === 'previewIssue') this.postMessage(this.previewMessage)
+        if (this.previewMessage?.type === 'previewIssue') this.postMessage({ ...this.previewMessage, canOpenSource: this.problems.hasSourceProblem })
     }
 
     private pushPreviewMode() {

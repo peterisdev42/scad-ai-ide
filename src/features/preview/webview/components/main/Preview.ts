@@ -89,6 +89,17 @@ export class Preview extends LitElement {
             text-align: center;
             pointer-events: none;
         }
+        .source-action {
+            font: inherit;
+            padding: 3px 8px;
+            border: 1px solid var(--vscode-button-border, var(--vscode-contrastBorder, transparent));
+            border-radius: var(--vscode-cornerRadius-small, 3px);
+            color: var(--vscode-button-secondaryForeground);
+            background: var(--vscode-button-secondaryBackground);
+            cursor: pointer;
+        }
+        .source-action:hover { background: var(--vscode-button-secondaryHoverBackground); }
+        .source-action:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
         .spinner {
             border: 2px solid var(--vscode-editorGhostText-border, rgba(255, 255, 255, 0.1));
             border-top: 2px solid var(--vscode-button-background);
@@ -141,6 +152,10 @@ export class Preview extends LitElement {
         this.setupThemeObserver()
     }
 
+    private reportIssue(message: string, modelVersion?: number) {
+        this.dispatchEvent(new CustomEvent('preview-error', { detail: { message, modelVersion }, bubbles: true, composed: true }))
+    }
+
     async initStage() {
         const stage = (this.stage = new Stage(this.container, this.theme, { forceWebGL: this.forceWebGL }))
         stage.setToolStatusCallback((status) => {
@@ -149,6 +164,7 @@ export class Preview extends LitElement {
         stage.setErrorCallback((error) => {
             if (this.stage === stage && !this.recovering) {
                 this.previewIssue = error
+                this.reportIssue(error, this.modelContext?.modelVersion)
                 this.preparing = false
             }
         })
@@ -158,7 +174,9 @@ export class Preview extends LitElement {
         try {
             await stage.ready
         } catch (error) {
-            this.dispatchEvent(new CustomEvent('preview-error', { detail: String(error), bubbles: true, composed: true }))
+            this.previewIssue = String(error)
+            this.preparing = false
+            this.reportIssue(this.previewIssue)
             return
         }
         if (!this.isConnected || this.stage !== stage) return
@@ -181,6 +199,7 @@ export class Preview extends LitElement {
         if (this.recovering || !this.stage) return
         if (this.forceWebGL) {
             this.previewIssue = `Graphics recovery failed: ${reason}`
+            this.reportIssue(this.previewIssue)
             return
         }
         this.recovering = true
@@ -201,6 +220,7 @@ export class Preview extends LitElement {
             this.previewIssue = ''
         } catch (error) {
             this.previewIssue = `Graphics recovery failed: ${String(error)}`
+            this.reportIssue(this.previewIssue)
         } finally {
             this.recovering = false
         }
@@ -245,6 +265,7 @@ export class Preview extends LitElement {
             .catch((error) => {
                 if (this.stage !== stage || this.modelContext.modelVersion !== model.modelVersion || this.modelContext.base64Data !== model.base64Data || this.recovering) return
                 this.previewIssue = error instanceof Error ? error.message : String(error)
+                this.reportIssue(this.previewIssue, model.modelVersion)
                 this.preparing = false
             })
         this.loadedModel = { format: model.format, base64Data: model.base64Data, modelVersion: model.modelVersion }
@@ -312,6 +333,7 @@ export class Preview extends LitElement {
                                             <div id=${error ? 'tool-status' : 'preview-message'} class="primary ${error ? 'error' : ''}">
                                                 ${loading && !error ? html`<div class="spinner" aria-hidden="true"></div>` : nothing}
                                                 <span>${primary}</span>
+                                                ${error && this.modelContext?.openProblemSource ? html`<button class="source-action" type="button" @click=${() => this.modelContext.openProblemSource?.()}>Open source at error</button>` : nothing}
                                             </div>
                                         `
                                       : nothing
