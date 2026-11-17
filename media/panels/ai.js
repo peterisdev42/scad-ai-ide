@@ -1,90 +1,187 @@
-// All content is metadata from the shared capability catalog; no tool is executed here.
 if (page === 'ai') {
-    const groups = [
-        { label: 'CAD verification', prefixes: ['cad.'] },
-        { label: 'Runtime', prefixes: ['runtime.'] },
-        { label: 'Customizer', prefixes: ['customizer.'] },
-        { label: 'Libraries', prefixes: ['libraries.'] },
-        { label: 'GitHub', prefixes: ['more.'] },
-        { label: 'Development diagnostics', prefixes: ['development.'] },
-        { label: 'Discovery & operations', prefixes: ['capabilities.', 'operation.'] },
-    ]
-    const riskLabels = { read: 'Read only', change: 'Changes state', destructive: 'Human confirmation', privileged: 'Development only' }
-    const reasonLabels = {
-        DEVELOPMENT_ONLY: 'Development mode required',
-        UNTRUSTED_WORKSPACE: 'Workspace trust required',
-        BUSY: 'Operation in progress',
-        NOT_REGISTERED: 'Tools not registered',
-        RUNTIME_UNAVAILABLE: 'Select an OpenSCAD runtime',
-        DISABLED: 'CAD verification disabled in settings',
-        INTERACTION_UNAVAILABLE:'A graphical frozen evidence view and human submission are required',
-        STALE_SNAPSHOT:'Verify current inputs before requesting new feedback',
-        DISPOSED: 'Extension session ended',
-    }
-    function table(labels, name) {
-        const wrapper = element('div', undefined, 'ai-table-scroll')
-        wrapper.tabIndex = 0
-        wrapper.setAttribute('role', 'region')
-        wrapper.setAttribute('aria-label', name)
-        const grid = element('table', undefined, 'ai-table')
-        grid.setAttribute('aria-label', name)
-        const header = element('thead')
-        const row = element('tr')
-        for (const label of labels) {
-            const cell = element('th', label)
-            cell.scope = 'col'
-            row.append(cell)
-        }
-        header.append(row)
-        const body = element('tbody')
-        grid.append(header, body)
-        wrapper.append(grid)
-        return { wrapper, body }
-    }
-    function render(state) {
-        get('ai-loading').hidden = true
-        setText(get('ai-capability-count'), String(state.total))
-        const sections = document.createDocumentFragment()
-        const assigned = new Set()
-        // Keep future catalog modules visible until their own category is defined.
-        const categories = [...groups, { label: 'Other capabilities', prefixes: [] }]
-        for (const group of categories) {
-            const capabilities = state.capabilities.filter((entry) => group.prefixes.length ? group.prefixes.some((prefix) => entry.id.startsWith(prefix)) : !assigned.has(entry.id))
-            if (!capabilities.length) continue
-            const section = element('section', undefined, 'ai-capability-group')
-            const heading = element('h2', `${group.label} (${capabilities.length})`)
-            const { wrapper, body } = table(['Capability', 'What it does', 'Agent tool', 'Permission', 'Availability'], `${group.label} capabilities`)
-            for (const capability of capabilities) {
-                assigned.add(capability.id)
-                const row = element('tr')
-                row.dataset.capabilityId = capability.id
-                const title = element('th', capability.title)
-                title.scope = 'row'
-                const description = element('td', capability.description)
-                const tool = element('td')
-                tool.append(element('code', capability.toolName))
-                const policy = element('td', riskLabels[capability.risk] ?? capability.risk)
-                const availability = element('td')
-                availability.append(element('span', capability.availability.enabled ? 'Available' : 'Restricted', capability.availability.enabled ? 'badge success' : 'badge'))
-                if (capability.availability.detail) availability.append(element('p', capability.availability.detail, 'small muted'))
-                if (!capability.availability.enabled) availability.append(element('p', reasonLabels[capability.availability.reasonCode] ?? capability.availability.reasonCode ?? 'Unavailable', 'small muted'))
-                row.append(title, description, tool, policy, availability)
-                body.append(row)
+    let revision = 0
+    let newest
+    let repaint
+    let finishPreset
+
+    function build(catalog, layout) {
+        const updates = []
+        const controls = Object.entries(catalog.controls)
+        const sectionContent = document.createDocumentFragment()
+        const groupById = new Map(catalog.groups.map(group => [group.id, group]))
+        const features = catalog.features.toSorted((a, b) => a.display.order - b.display.order || a.id.localeCompare(b.id))
+        const byId = new Map(features.map(feature => [feature.id, feature]))
+        const byGroup = new Map(catalog.groups.map(group => [group.id, features.filter(feature => feature.group === group.id && !feature.setting)]))
+
+        function control(label, description, read, request, choices) {
+            const row = element('label', undefined, 'ai-preference-row')
+            const text = element('span', undefined, 'ai-preference-description')
+            text.append(element('strong', label))
+            if (description) text.append(element('small', description))
+            const input = element(choices ? 'select' : 'input')
+            input.setAttribute('aria-label', label)
+            if (choices) {
+                for (const choice of choices) {
+                    const option = element('option', choice)
+                    option.value = choice
+                    input.append(option)
+                }
+            } else input.type = 'checkbox'
+            let confirmed
+            const apply = () => {
+                if (choices) input.value = confirmed
+                else input.checked = confirmed === true
             }
-            section.append(heading, wrapper)
-            sections.append(section)
+            updates.push(state => {
+                confirmed = read(state)
+                apply()
+            })
+            input.addEventListener('change', () => {
+                const next = choices ? input.value : input.checked
+                get('action-error').hidden = true
+                apply()
+                vscode.postMessage(request(next))
+            })
+            row.append(text, input)
+            return row
         }
-        get('ai-capability-groups').replaceChildren(sections)
-        const { wrapper, body } = table(['Type', 'Name', 'When to use it'], 'Agent instructions and skills')
-        for (const resource of state.resources) {
-            const row = element('tr')
-            const name = element('th', resource.name)
-            name.scope = 'row'
-            row.append(element('td', resource.kind), name, element('td', resource.description))
-            body.append(row)
+
+        function rowFor(feature) {
+            const { id, display, tool, setting, resource } = feature
+            const row = element('li', undefined, 'ai-feature-row')
+            row.dataset.featureId = id
+            const title = element('div', undefined, 'ai-feature-title')
+            if (feature.configurable) {
+                title.append(control(display.label, display.summary,
+                    state => setting ? state.preferences.editorAssistance[id] : state.state[id].userPreferenceEnabled,
+                    value => setting ? { action: 'ai.setSettingEnabled', featureId: id, value } : { action: 'ai.setFeatureEnabled', featureId: id, enabled: value },
+                    setting?.enum))
+            } else {
+                title.append(element('strong', display.label), element('p', display.summary))
+            }
+            row.append(title)
+            const status = element('span', undefined, 'badge')
+            const detail = element('p', undefined, 'muted small')
+            row.append(status, detail)
+            if (tool || resource) {
+                const metadata = element('details', undefined, 'ai-feature-metadata')
+                metadata.append(element('summary', 'Details'))
+                metadata.append(element('code', tool?.name ?? resource.path))
+                if (tool) metadata.append(element('p', layout.risks[tool.risk] ?? tool.risk, 'muted small'))
+                const related = feature.dependencies?.recommends ?? []
+                if (related.length) metadata.append(element('p', 'Related features: ' + related.map(id => byId.get(id)?.display.label ?? id).join(', '), 'muted small'))
+                const required = feature.dependencies?.allOf ?? []
+                if (required.length) metadata.append(element('p', 'Required features: ' + required.map(id => byId.get(id)?.display.label ?? id).join(', '), 'muted small'))
+                row.append(metadata)
+            }
+            updates.push(({ state }) => {
+                const current = state[id]
+                status.textContent = layout.reasons[current.reasonCode] ?? current.reasonCode
+                status.classList.toggle('success', current.effectiveEnabled)
+                detail.textContent = current.reasonDetail
+                detail.hidden = !current.reasonDetail
+            })
+            return row
         }
-        get('ai-resources').replaceChildren(wrapper)
+
+        function list(entries) {
+            const rows = element('ul', undefined, 'ai-feature-list')
+            rows.append(...entries.map(rowFor))
+            return rows
+        }
+
+        const renderers = {
+            controls(section) {
+                const actions = element('div', undefined, 'ai-preset-actions')
+                const buttons = []
+                const progress = element('span', undefined, 'muted small')
+                progress.setAttribute('role', 'status')
+                for (const [preset, label] of [['defaults', 'Restore defaults'], ['off', 'Turn all off']]) {
+                    const button = element('button', label)
+                    button.type = 'button'
+                    button.addEventListener('click', () => {
+                        get('action-error').hidden = true
+                        for (const item of buttons) item.disabled = true
+                        progress.textContent = 'Updating settings…'
+                        vscode.postMessage({ action: 'ai.applyPreferencePreset', preset })
+                    })
+                    buttons.push(button)
+                    actions.append(button)
+                }
+                finishPreset = () => {
+                    for (const button of buttons) button.disabled = false
+                    progress.textContent = ''
+                }
+                actions.append(progress)
+                section.append(actions)
+                for (const [id, metadata] of controls) {
+                    section.append(control(metadata.label, metadata.description,
+                        state => state.preferences[id], enabled => ({ action: 'ai.setIntegrationEnabled', controlId: id, enabled })))
+                }
+            },
+            overview(section) {
+                const counts = element('ul', undefined, 'ai-overview-grid ai-feature-list')
+                for (const [kind, { label }] of Object.entries(layout.kinds)) {
+                    const count = features.filter(feature => feature.kind === kind).length
+                    if (count) counts.append(element('li', `${label} · ${count}`, 'ai-overview-card'))
+                }
+                section.append(counts)
+            },
+            groups(section) {
+                for (const [id, entries] of byGroup) {
+                    const group = groupById.get(id)
+                    if (!group.control) continue
+                    const available = element('p', undefined, 'muted small')
+                    updates.push(state => {
+                        const selected = entries.filter(feature => state.state[feature.id].userPreferenceEnabled).length
+                        const enabled = entries.filter(feature => state.state[feature.id].effectiveEnabled).length
+                        available.textContent = `${selected}/${entries.length} selected · ${enabled} available`
+                    })
+                    const details = element('details', undefined, 'ai-disclosure')
+                    details.append(element('summary', group.label))
+                    details.append(control('Enable ' + group.label, group.control.description,
+                        state => state.preferences.groups[id], enabled => ({ action: 'ai.setGroupEnabled', groupId: id, enabled })))
+                    details.append(available)
+                    const tools = entries.filter(feature => feature.tool)
+                    if (tools.length) details.append(list(tools))
+                    section.append(details)
+                }
+            },
+            resources(section) {
+                for (const [kind, { label }] of Object.entries(layout.kinds)) {
+                    const entries = features.filter(feature => feature.resource && feature.kind === kind)
+                    if (!entries.length) continue
+                    const details = element('details', undefined, 'ai-disclosure')
+                    details.append(element('summary', `${label} (${entries.length})`), list(entries))
+                    section.append(details)
+                }
+            },
+            settings(section) { section.append(list(features.filter(feature => feature.setting))) },
+        }
+
+        for (const descriptor of layout.sections) {
+            const section = element('section', undefined, 'ai-section')
+            const heading = element('h2', descriptor.label)
+            heading.id = 'ai-heading-' + descriptor.source
+            section.setAttribute('aria-labelledby', heading.id)
+            section.append(heading)
+            if (descriptor.description) section.append(element('p', descriptor.description, 'muted small'))
+            renderers[descriptor.source](section)
+            sectionContent.append(section)
+        }
+        get('ai-content').replaceChildren(sectionContent)
+        get('ai-loading').hidden = true
+        return state => updates.forEach(update => update(state))
     }
-    globalThis.ScadAiPanel = { render }
-    if (aiState) render(aiState)
+
+    window.addEventListener('message', ({ data }) => {
+        if (data?.type === 'actionComplete' && data.action === 'ai.applyPreferencePreset') finishPreset?.()
+        if (data?.type !== 'ai.snapshot' || data.state.schemaVersion !== 1) return
+        if (!repaint && data.catalog && data.layout?.schemaVersion === 1) repaint = build(data.catalog, data.layout)
+        if (!newest || data.state.revision > newest.revision) newest = data.state
+        if (!repaint || newest.revision <= revision) return
+        revision = newest.revision
+        repaint(newest)
+    })
+    vscode.postMessage({ action: 'ready' })
 }
