@@ -26,6 +26,7 @@ import { ModelContext } from '../contexts/ModelContext'
 import { ObjectProperties } from '../contexts/SelectedObjectContext'
 import { SceneObjectType } from '../contexts/SceneContext'
 import { Environment, RenderMode, ViewOptionsContext } from '../contexts/ViewOptionsContext'
+import { DEFAULT_CAMERA_ID } from '../data/defaultScene'
 import { XRayPass } from './passes/XRayPass'
 import { AmbientLightRig } from './rigs/AmbientLightRig'
 import { CameraRig, type CameraViewState } from './rigs/CameraRig'
@@ -38,6 +39,7 @@ import { buildPlateResetBounds } from './managers/BuildPlateLayout'
 import { fitDirectionalShadow } from './managers/Lighting'
 import { createStudioEnvironment, studioSurface } from './managers/StudioAppearance'
 import { MaterialManager } from './managers/MaterialManager'
+import { prepareThreeMfAppearance } from './managers/ThreeMfAppearance'
 import { ToolManager } from './managers/ToolManager'
 import { CrossSectionRig } from './rigs/CrossSectionRig'
 import { EnvironmentManager } from './managers/EnvironmentManager'
@@ -58,6 +60,7 @@ const MODEL_CLIP_RENDER_ORDER = 15
 // Snap translation to 1mm, rotate to 5° — applied when Ctrl is held.
 const TRANSLATION_SNAP = 1
 const ROTATION_SNAP = Math.PI / 36
+const INITIAL_VIEW_DIRECTION = new Vector3(-1, -1, 1) // Cube Left · Front · Top
 
 export class Stage {
     private container: HTMLElement
@@ -197,9 +200,10 @@ export class Stage {
         this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove, true)
 
         // 3. Rigs — default camera created here; App.ts registers it as a scene object
-        const defaultCamera = this.createCameraRig('camera-default')
+        const defaultCamera = this.createCameraRig(DEFAULT_CAMERA_ID)
         this.activeCameraRig = defaultCamera
         defaultCamera.setIsActiveCamera(true)
+        defaultCamera.orientTo(INITIAL_VIEW_DIRECTION, 0)
         this.environmentRig = new EnvironmentManager(Environment.None, this.theme)
         this.scene.add(this.environmentRig.group)
         this.materialManager = new MaterialManager()
@@ -338,6 +342,7 @@ export class Stage {
             if (h instanceof CrossSectionRig) h.resize(width, height)
             if (h instanceof MeasurementRig) h.setResolution(size)
         })
+        this.fitInitialModelIfReady()
         this.renderFrame()
     }
 
@@ -416,22 +421,14 @@ export class Stage {
                 modelContext.reportPerformance?.({ meshParseMs: performance.now() - parseStarted })
                 const resourcesStarted = performance.now()
                 group.scale.multiplyScalar(threeMfMillimeterScale(bytes))
-                group.traverse((child) => {
-                    if (child instanceof Mesh) {
-                        const materials = Array.isArray(child.material) ? child.material : [child.material]
-                        materials.forEach((mat) => {
-                            if (mat.color) {
-                                const hex = mat.color.getHexString().toLowerCase()
-                                if (hex === 'f9d72c') mat.userData.previewThemeColor = 'additive'
-                                else if (hex === '9dcb51') mat.userData.previewThemeColor = 'subtractive'
-                                if (mat.userData.previewThemeColor) Object.assign(mat, studioSurface)
-                            }
-                        })
-                        if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals()
-                        if (this.viewOptions) this.materialManager.applyToGroup(group, this.viewOptions)
-                    }
-                })
+                // Attach before material preparation so the existing error path
+                // owns all parsed resources if preparation fails.
                 nextGroup.add(group)
+                prepareThreeMfAppearance(group)
+                group.traverse((child) => {
+                    if (child instanceof Mesh && !child.geometry.attributes.normal) child.geometry.computeVertexNormals()
+                })
+                if (this.viewOptions) this.materialManager.applyToGroup(group, this.viewOptions)
                 modelContext.reportPerformance?.({ resourcePreparationMs: performance.now() - resourcesStarted })
             } catch (e) {
                 this.disposeModelGroup(nextGroup)
@@ -583,13 +580,22 @@ export class Stage {
     }
 
     private fitInitialModelIfReady(): void {
-        if (!this.fitInitialModel || new Box3().setFromObject(this.modelGroup).isEmpty()) return
+        if (!this.fitInitialModel || !this.modelRepresentation) return
+        const { clientWidth, clientHeight } = this.container
+        const size = this.renderer.getSize(new Vector2())
+        if (!clientWidth || !clientHeight || size.x !== clientWidth || size.y !== clientHeight) return
+        const modelBounds = this.modelRepresentation.framingBounds(this.modelGroup)
+        if (modelBounds.isEmpty()) return
         this.fitInitialModel = false
-        this.resetView(0, new Vector3(-1, -1, 1))
+        this.frameView(modelBounds, 0, INITIAL_VIEW_DIRECTION)
     }
 
-    public resetView(duration = 420, direction?: Vector3): void {
-        const modelBounds = new Box3().setFromObject(this.modelGroup)
+    public resetView(duration = 420): void {
+        const modelBounds = this.modelRepresentation?.framingBounds(this.modelGroup) ?? new Box3()
+        this.frameView(modelBounds, duration)
+    }
+
+    private frameView(modelBounds: Box3, duration: number, direction?: Vector3): void {
         const bounds = this.viewOptions?.is('environment', Environment.BuildPlate) ? buildPlateResetBounds(modelBounds, this.viewOptions.get('buildPlateOrigin')) : modelBounds
         this.activeCameraRig.resetView(bounds, duration, direction)
         if (this.selectedId === this.activeCameraRig.id) this.onPropertiesChange?.(this.activeCameraRig.getProperties())
@@ -800,12 +806,14 @@ export class Stage {
     }
 
     /**
-     * Returns a snapshot of every handle's current properties, keyed by id.
+     * Returns the current scene properties, keyed by handle id.
      * Used by App to build the persisted scene snapshot.
      */
     public serializeProperties(): Map<string, ObjectProperties> {
         const out = new Map<string, ObjectProperties>()
         for (const [id, handle] of this.handles) {
+            // A recreated webview still needs to fit the model if it has not arrived yet.
+            if (this.fitInitialModel && handle === this.activeCameraRig) continue
             out.set(id, handle.getProperties())
         }
         return out
