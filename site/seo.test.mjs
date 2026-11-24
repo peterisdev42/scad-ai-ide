@@ -62,6 +62,7 @@ test('Sitemap lists only the existing canonical public pages', () => {
 
 test('Internal HTML links and local downloads resolve under the GitHub Pages project prefix', () => {
   for(const page of pages){
+    assert.doesNotMatch(page.html,/cheese\.stl/i,page.route+' must not reference the removed demo asset');
     const hrefs=getTags(page.html,/<a\b[^>]*\bhref="([^"]+)"/g);
     for(const href of hrefs){
       if(/^(mailto:|https?:\/\/|tel:|data:)/i.test(href)&&!href.startsWith(BASE))continue;
@@ -107,7 +108,7 @@ test('GEO content exposes limitations in plain HTML, without requiring script ex
   for(const phrase of ['OpenSCAD','VS Code','source-first','Customizer','Agent','Windows','preview'])assert.ok(all.toLowerCase().includes(phrase.toLowerCase()));
   assert.match(pages[0].html,/<section class="section section-faq"/);
   assert.equal((pages[0].html.match(/<details>/g)||[]).length,8);
-  assert.match(pages[0].html,/bundled STL/i);
+  assert.match(pages[0].html,/compiled from the actual cheese\.scad source/i);
   assert.match(pages[0].html,/<iframe[^>]+data-vsc-demo[^>]+src="\.\/demo\/index\.html"/);
   assert.match(pages[2].html,/MCP server/);
   assert.match(pages[2].html,/UNRESOLVED/);
