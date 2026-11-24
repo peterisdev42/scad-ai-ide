@@ -55,19 +55,22 @@
     },
     {
       "id": "website-demo",
-      "claim": "The public website demonstrates a precompiled STL cheese mesh in a Three.js viewer.",
-      "status": "verified_and_released",
+      "claim": "The website demo uses the Code-OSS Workbench and the actual Preview WebView to display geometry compiled from the self-contained cheese.scad source and follows the website theme.",
+      "status": "implemented_acceptance_ongoing",
       "audience": "all",
       "evidence": [
         "site/index.html",
-        "site/workbench.js",
-        "site/assets/cheese.scad",
-        "site/assets/cheese.stl"
+        "tools/pages-workbench/main.ts",
+        "site/demo/preview-host.js",
+        "site/demo/preview.ts",
+        "site/build-demo.mjs",
+        "site/assets/cheese.scad"
       ],
       "qualifications": [
-        "The website does not embed VS Code or run an OpenSCAD compiler."
+        "The SCAD source is compiled to internal 3MF geometry at build time; the browser does not execute OpenSCAD.",
+        "Browser interaction and light/dark visual parity require acceptance testing. The demo is not the full desktop extension."
       ],
-      "lastReviewed": "2026-11-23"
+      "lastReviewed": "2026-11-24"
     },
     {
       "id": "runtime",
