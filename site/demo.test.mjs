@@ -20,7 +20,7 @@ test('Pages ships the exact self-contained SCAD example without STL',()=>{
 })
 test('Pages uses the native Workbench and the actual Preview, not a copied shell',()=>{
     const homepage=read('./index.html'), adapter=read('./demo/preview.ts'), host=read('./demo/preview-host.js'), workbench=read('../tools/pages-workbench/main.ts'), build=read('./build-demo.mjs')
-    assert.match(homepage,/<iframe[^>]+src="\.\/demo\/index\.html"/)
+    assert.match(homepage,/<iframe[^>]+data-demo-src="\.\/demo\/generated\/workbench\/index\.html"/)
     assert.match(homepage,/Code-OSS Workbench/)
     assert.match(workbench,/getWorkbenchServiceOverride\(\)/)
     assert.match(workbench,/registerEditorPane\(previewId/)
@@ -40,4 +40,13 @@ test('Pages uses the native Workbench and the actual Preview, not a copied shell
     assert.match(host,/scad-demo-theme/)
     assert.match(build,/OPENSCAD_CLI/)
     assert.doesNotMatch(workbench,/cheese\.stl/)
+})
+
+test('embedded startup guard suppresses passive focus without changing host or standalone behavior',()=>{
+    const guard=read('./demo/focus-guard.js')
+    assert.match(guard,/hasAttribute\('data-vsc-demo'\)/)
+    assert.match(guard,/event\.isTrusted/)
+    assert.match(guard,/activated && document\.hasFocus\(\)/)
+    assert.match(guard,/preventScroll: true/)
+    assert.match(guard,/Element\.prototype\.scrollIntoView/)
 })

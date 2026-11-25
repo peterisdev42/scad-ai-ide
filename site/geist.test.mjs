@@ -52,3 +52,25 @@ test('build stages official WOFF2 fonts and their license',()=>{
   }
   if(process.env.CI) assert.ok(existsSync(new URL('./assets/fonts/LICENSE.txt',import.meta.url)));
 });
+
+test('FAQ uses explicit stable title and indicator, no native duplicate marker',()=>{
+  const component=read('./geist/components.css');
+  assert.match(component,/grid-template-columns: minmax\(0, 1fr\) var\(--space-16\)/);
+  assert.match(component,/\.geist-collapse-title[^}]+text-align: start/);
+  assert.match(component,/summary::-webkit-details-marker/);
+  assert.equal((html.match(/class="geist-collapse-title"/g)||[]).length,20);
+});
+
+test('sticky header is the sole anchor offset; boot frame does not receive focus',()=>{
+  const css=read('./geist/base.css');
+  assert.match(css,/scroll-padding-top: var\(--header-height\)/);
+  assert.doesNotMatch(css,/scroll-padding-top: calc\(/);
+  assert.match(html,/<iframe[^>]+data-vsc-demo inert/);
+  const workbench=read('../tools/pages-workbench/main.ts');
+  assert.match(workbench,/preserveFocus:true/);
+  assert.doesNotMatch(workbench,/executeCommand\('workbench\.view\.explorer'\)/);
+  assert.match(workbench,/unlockHostFrame\(\)/);
+  assert.match(workbench,/^import '\.\.\/\.\.\/site\/demo\/focus-guard\.js'/);
+  assert.match(read('../tools/pages-workbench/index.html'),/<div id="workbench" inert>/);
+  assert.match(read('./demo/preview-host.js'),/^import '\.\/focus-guard\.js'/);
+});
