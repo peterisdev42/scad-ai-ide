@@ -24,11 +24,15 @@ test('native Workbench draws the actual Preview and reopens the same source file
     let browser
     try{
         browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']})
-        const page=await browser.newPage({viewport:{width:1440,height:1000}})
+        const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'dark'})
         const errors=[]
         page.on('pageerror',e=>errors.push(String(e)))
-        await page.addInitScript(()=>{if(window===window.top)localStorage.setItem('scad-theme','light')})
         await page.goto('http://127.0.0.1:'+server.address().port+prefix)
+        assert.equal(await page.locator('html').getAttribute('data-theme'),'light','first visit is light even with dark OS')
+        await page.evaluate(()=>document.fonts.ready)
+        assert.equal(await page.evaluate(()=>document.fonts.check('16px Geist')),true)
+        assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(255, 255, 255)')
+        await page.screenshot({path:'site-demo-website-light.png',fullPage:true})
         await page.locator('iframe[data-vsc-demo]').scrollIntoViewIfNeeded()
         const frame=page.frameLocator('iframe[data-vsc-demo]')
         await frame.locator('#workbench[data-workbench-ready="true"]').waitFor({timeout:90000})
@@ -38,6 +42,30 @@ test('native Workbench draws the actual Preview and reopens the same source file
         const preview=frame.frameLocator('iframe[title="SCAD AI IDE Preview"]')
         await preview.locator('#preview-root[data-preview-state="ready"]').waitFor({timeout:70000})
         assert.ok(await preview.locator('scad-app scad-preview canvas').count(),'actual Stage canvas exists')
+        // Inert must block real pointer/focus interaction, not remove the
+        // native rail or disable the neighboring Explorer and editor.
+        const activityBar=frame.locator('.part.activitybar')
+        await activityBar.waitFor({state:'visible'})
+        assert.equal(await activityBar.evaluate(node=>node.inert),true)
+        const sidebar=frame.locator('.part.sidebar')
+        await sidebar.waitFor({state:'visible'})
+        const sidebarTitle=await sidebar.locator('.title').first().innerText()
+        const items=activityBar.locator('.action-item').filter({visible:true})
+        assert.ok(await items.count()>0,'native activity icons remain visible')
+        for(const item of await items.all()){
+            const bounds=await item.boundingBox()
+            if(!bounds||bounds.width===0||bounds.height===0)continue
+            await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
+        }
+        assert.ok(await sidebar.isVisible(),'activity clicks cannot hide Explorer')
+        assert.equal(await sidebar.locator('.title').first().innerText(),sidebarTitle)
+        assert.equal(await activityBar.evaluate(node=>{
+            const target=node.querySelector('[tabindex],button,a')
+            target?.focus()
+            return node.contains(document.activeElement)
+        }),false,'activity controls cannot receive focus')
+        await preview.locator('#preview-root[data-preview-state="ready"]').waitFor()
+
         // Verify the actual model, not just the existence of a canvas.
         const materials=await preview.locator('scad-app scad-preview').evaluate(element=>{
             const result=[]
@@ -58,6 +86,15 @@ test('native Workbench draws the actual Preview and reopens the same source file
         await frame.locator('#workbench[data-demo-theme="dark"]').waitFor({timeout:20000})
         await preview.locator('body.vscode-dark').waitFor({timeout:20000})
         await page.locator('iframe[data-vsc-demo]').screenshot({path:'site-demo-dark.png'})
+        assert.equal(await page.evaluate(()=>localStorage.getItem('scad-theme')),'dark')
+        assert.equal(await page.locator('html').getAttribute('data-theme'),'dark')
+        assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(0, 0, 0)')
+        await page.screenshot({path:'site-demo-website-dark.png',fullPage:true})
+        const restored=await page.context().newPage()
+        await restored.route('**/demo/**',route=>route.abort())
+        await restored.goto('http://127.0.0.1:'+server.address().port+prefix)
+        assert.equal(await restored.locator('html').getAttribute('data-theme'),'dark','explicit selection persists in new page')
+        await restored.close()
         await page.locator('[data-theme-toggle]').click()
         await frame.locator('#workbench[data-demo-theme="light"]').waitFor({timeout:20000})
         await preview.locator('body.vscode-light').waitFor({timeout:20000})
@@ -73,6 +110,8 @@ test('native Workbench draws the actual Preview and reopens the same source file
         await page.setViewportSize({width:390,height:844})
         await page.locator('iframe[data-vsc-demo]').scrollIntoViewIfNeeded()
         await page.locator('iframe[data-vsc-demo]').screenshot({path:'site-demo-mobile.png'})
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile page does not overflow')
+        await page.screenshot({path:'site-demo-website-mobile.png',fullPage:true})
         assert.deepEqual(errors,[])
     }finally{
         await browser?.close()

@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { stageGeistFonts } from './geist/stage-fonts.mjs'
 import { mkdir, copyFile, stat, rm, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -22,3 +23,6 @@ await build({absWorkingDir:root,bundle:true,platform:'browser',format:'esm',targ
 for(const name of ['codicon.css','codicon.ttf'])await copyFile(resolve(root,'node_modules/@vscode/codicons/dist',name),resolve(out,'codicons',name))
 execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','build','--prefix','tools/pages-workbench'],{cwd:root,stdio:'inherit',env:{...process.env,NODE_OPTIONS:'--max-old-space-size=6144'}})
 for(const name of ['cheese.3mf','cheese-preview.json','preview.js','workbench/index.html','codicons/codicon.css','codicons/codicon.ttf'])if(!(await stat(resolve(out,name))).size)throw Error('Empty demo asset: '+name)
+
+
+await stageGeistFonts(root)
