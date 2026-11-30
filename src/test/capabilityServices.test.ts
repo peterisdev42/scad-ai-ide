@@ -369,6 +369,39 @@ test('preset import rejects an asynchronous target switch with TARGET_CHANGED be
     f.domain.dispose()
 })
 
+test('source edit review accepts only the Apply button and dismisses cancelled requests', async () => {
+    const button = new Emitter()
+    const hide = new Emitter()
+    const picker = {
+        buttons: [] as Array<{ tooltip: string }>,
+        onDidTriggerButton: button.event,
+        onDidHide: hide.event,
+        show() {},
+        dispose() { hide.fire() },
+    }
+    const api = {
+        window: { createQuickPick: () => picker },
+        ThemeIcon: class { constructor(readonly id: string) {} },
+        QuickPickItemKind: { Separator: -1 },
+    }
+    const { showBufferEditConfirmation } = load<typeof import('../platform/BufferEditConfirmation')>('../platform/BufferEditConfirmation.js', api)
+    const target = Uri.file('/workspace/model.scad') as unknown as vscode.Uri
+    const review = () => showBufferEditConfirmation(target, [])
+    for (const label of ['Skip', 'Cancel', 'Apply']) {
+        const decision = review()
+        button.fire(picker.buttons.find(option => option.tooltip === label))
+        assert.equal(await decision, label === 'Apply')
+    }
+    const dismissal = review()
+    hide.fire()
+    assert.equal(await dismissal, false)
+    const abort = new AbortController()
+    const cancelled = showBufferEditConfirmation(target, [], abort.signal)
+    abort.abort()
+    button.fire(picker.buttons[0])
+    assert.equal(await cancelled, false)
+})
+
 async function sourceFixture() {
     const root = await mkdtemp(path.join(os.tmpdir(), 'scad-source-'))
     const file = path.join(root, 'model.scad')
