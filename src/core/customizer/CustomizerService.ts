@@ -14,6 +14,7 @@ export type CustomizerChangeReason = 'values' | 'preset' | 'input' | 'commit'
 export class CustomizerService {
     target?: string
     parameters: Parameter[] = []
+    widenTextLimits = false
     analysisStatus = { complete: true, incompleteReasons: [] as string[], overriddenParameters: [] as Array<{ name: string; range: SourceRange }> }
     private readonly overrides = new Map<string, Map<string, ParameterValue>>()
 
@@ -62,7 +63,7 @@ export class CustomizerService {
 
     load(target: string, source: string): void {
         this.target = target
-        const analysis = analyzeCustomizerSource(source, { includeCandidates: false, maxDiagnostics: 200 })
+        const analysis = analyzeCustomizerSource(source, { includeCandidates: false, maxDiagnostics: 200, widenTextLimits: this.widenTextLimits })
         this.analysisStatus = { complete: analysis.complete, incompleteReasons: analysis.incompleteReasons, overriddenParameters: analysis.diagnostics.filter(d => d.ruleId === 'CUST-VIS-01').map(d => ({ name: d.parameter!, range: d.range })) }
         this.parameters = analysis.parameters.map(({ widget: _widget, declarationRange: _declaration, annotationRange: _annotation, descriptionRange: _description, ...parameter }) => parameter)
         // Temporary incomplete buffers must not erase stored per-file overrides.

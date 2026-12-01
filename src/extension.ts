@@ -16,6 +16,7 @@ import { CustomizerService } from './core/customizer/CustomizerService'
 import { discover } from './platform/runtime/discovery'
 import { registerRuntime } from './features/runtime/registerRuntime'
 import { CustomizerViewProvider } from './features/sidebar/CustomizerViewProvider'
+import { registerCustomizerTextLimits } from './features/sidebar/registerCustomizerTextLimits'
 import { QuickAccessTreeProvider, quickAccess } from './features/sidebar/QuickAccessTreeProvider'
 import { PanelManager } from './features/panels/PanelManager'
 import { registerLanguage } from './features/language/registerLanguage'
@@ -35,6 +36,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerCustomizerPresetDiagnostics(context, customizerView.domain)
     const cad = registerCadVerification(context, runtime, customizer)
     const preview = registerPreview(context, runtime, customizer, customizerView.domain, cad.problems)
+    registerCustomizerTextLimits(context, runtime, customizerView.domain, () => preview.refreshCustomizer())
     registerOwnedMarkdownPreview(context, runtime)
     const { ready: markdownReady, handleModeUri, ...markdown } = registerMarkdown(context, runtime)
     const previewLinks = createPreviewLinks(context.extension.id)

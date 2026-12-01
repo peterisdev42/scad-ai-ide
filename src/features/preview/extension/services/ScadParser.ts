@@ -6,8 +6,8 @@ import type { ScadParameter } from '../../shared/types/ScadParameter'
 export class ScadParser {
     readonly parameters: ScadParameter[]
     readonly complete: boolean
-    constructor(content: string) {
-        const analysis = analyzeCustomizerSource(content, { includeCandidates: false, maxDiagnostics: 200 })
+    constructor(content: string, widenTextLimits = false) {
+        const analysis = analyzeCustomizerSource(content, { includeCandidates: false, maxDiagnostics: 200, widenTextLimits })
         this.complete = analysis.complete
         this.parameters = analysis.parameters.map((parameter): ScadParameter => {
             const metadata = { name: parameter.name, group: parameter.group, description: parameter.description }

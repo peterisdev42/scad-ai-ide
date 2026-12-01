@@ -316,7 +316,7 @@ test('declared constraints remain observable while runtime validation uses nativ
 test('text input validates native UTF-8 byte limits and never truncates source defaults or preset data', () => {
     const [text, zero] = parseCustomizer('label="Ω😀"; // 3\nempty=""; // 0\n')
     assert.equal(text.defaultValue, 'Ω😀')
-    assert.equal(text.maxLength, 3, 'Native maximumSize is not widened by its shadowed constructor parameter')
+    assert.equal(text.maxLength, 3, 'The legacy profile uses the written limit')
     assert.equal(validateValue(text, 'Ω'), undefined)
     assert.match(validateValue(text, '😀')!, /3 UTF-8 bytes/)
     assert.equal(validateValue(zero, ''), undefined)

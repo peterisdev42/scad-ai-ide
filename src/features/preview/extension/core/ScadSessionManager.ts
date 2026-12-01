@@ -47,6 +47,12 @@ export class ScadSessionManager {
         }
     }
 
+    public refreshCustomizer() {
+        for (const session of this.sessions.values()) {
+            session.refreshDocument()
+        }
+    }
+
     public dispose() {
         for (const session of this.sessions.values()) {
             session.dispose()

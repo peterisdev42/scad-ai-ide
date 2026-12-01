@@ -182,4 +182,67 @@ suite('SCAD AI IDE integration', () => {
             await rm(directory, { recursive: true, force: true })
         }
     })
+
+    test('Customizer applies lossless presets with the selected native runtime text limit', async function () {
+        const legacy = process.env.SCAD_CUSTOMIZER_LEGACY
+        const widened = process.env.SCAD_CUSTOMIZER_WIDENED
+        if (!legacy || !widened) {
+            this.skip()
+            return
+        }
+        const runtimeApi = await api()
+        const workspace = vscode.workspace.workspaceFolders?.[0]
+        assert.ok(workspace && vscode.workspace.isTrusted)
+        const directory = await mkdtemp(path.join(workspace.uri.fsPath, 'customizer-runtime-'))
+        const source = vscode.Uri.file(path.join(directory, 'model.scad'))
+        const preset = vscode.Uri.file(path.join(directory, 'model.json'))
+        const original = 'label="Ω😀"; // 1\necho(label);\n'
+        const contents = JSON.stringify({ fileFormatVersion: '1', parameterSets: { Fits: { label: '😀' }, Splits: { label: 'aaaaa😀' } } })
+        const configuration = vscode.workspace.getConfiguration('scad-ai-ide')
+        const previousPath = configuration.inspect<string>('openscadPath')?.globalValue
+        const previousCommand = configuration.inspect('runtimeCommand')?.globalValue
+        const select = async (executable: string, expected: number) => {
+            await configuration.update('runtimeCommand', { executable, argsPrefix: [] }, vscode.ConfigurationTarget.Global)
+            await runtimeApi.refresh()
+            assert.equal(runtimeApi.getActiveRuntime()?.command.executable, await realpath(executable))
+            const deadline = Date.now() + 5000
+            while (runtimeApi.customizer.parameters.find(parameter => parameter.name === 'label')?.maxLength !== expected) {
+                assert.ok(Date.now() < deadline, 'Customizer did not refresh after selecting the runtime')
+                await new Promise(resolve => setTimeout(resolve, 25))
+            }
+        }
+        const invoke = async (action: string, input: object) => {
+            const current = await runtimeApi.capabilities.invoke('customizer.state', {}, { actor: 'gui' })
+            assert.ok(current.ok)
+            const { target, revision } = current.data as { target: string; revision: number }
+            return runtimeApi.capabilities.invoke(action, { target, revision, ...input }, { actor: 'gui' })
+        }
+        try {
+            await writeFile(source.fsPath, original)
+            await writeFile(preset.fsPath, contents)
+            const document = await vscode.workspace.openTextDocument(source)
+            await vscode.window.showTextDocument(document)
+            await configuration.update('openscadPath', '', vscode.ConfigurationTarget.Global)
+            await select(legacy, 1)
+            assert.ok((await invoke('customizer.importPresets', { uri: preset.toString() })).ok)
+            const tooLongForLegacy = await invoke('customizer.applyPreset', { name: 'Fits' })
+            assert.ok(!tooLongForLegacy.ok && tooLongForLegacy.error.code === 'PRESET_INVALID_VALUE')
+            await select(widened, 6)
+            assert.ok((await invoke('customizer.applyPreset', { name: 'Fits' })).ok)
+            assert.deepEqual(runtimeApi.getRenderArguments(), ['-D', 'label="😀"'])
+            const wouldSplit = await invoke('customizer.applyPreset', { name: 'Splits' })
+            assert.ok(!wouldSplit.ok && wouldSplit.error.code === 'PRESET_INVALID_VALUE')
+            assert.deepEqual(runtimeApi.getRenderArguments(), ['-D', 'label="😀"'])
+            assert.equal(Buffer.from(await vscode.workspace.fs.readFile(preset)).toString('utf8'), contents)
+            assert.equal(document.getText(), original)
+            assert.equal(document.isDirty, false)
+            await select(legacy, 1)
+            assert.deepEqual(runtimeApi.getRenderArguments(), [])
+        } finally {
+            await configuration.update('openscadPath', previousPath, vscode.ConfigurationTarget.Global)
+            await configuration.update('runtimeCommand', previousCommand, vscode.ConfigurationTarget.Global)
+            await vscode.commands.executeCommand('workbench.action.closeAllEditors')
+            await rm(directory, { recursive: true, force: true })
+        }
+    })
 })
