@@ -49,7 +49,7 @@ suite('Frozen CAD review Extension Host',()=>{
   try{const first=review.requestPointing({reportId:r.reportId,prompt:'Scripted cancel'},abort.signal);await entered;await assert.rejects(review.requestPointing({reportId:r.reportId,prompt:'Concurrent'}),/Another pointing/);abort.abort();await assert.rejects(first,/Cancelled/);assert.equal((await review.getFeedback({reportId:r.reportId})).items.length,0)}finally{review.views=original}
  })
  test('retained project stores leave tool visibility when their workspace folder is removed',async function(){
-  if(process.env.SCAD_TEST_DYNAMIC_WORKSPACE!=='1'){this.skip();return} // Opt in on a Host that accepts folder mutation; prior rejected runs remain in the acceptance ledger.
+  assert.ok(vscode.workspace.workspaceFile?.path.endsWith('.code-workspace'), 'Dynamic folder tests require a real multi-root workspace fixture')
   const other=await mkdtemp(join(tmpdir(),'cad-review-scope-')),uri=vscode.Uri.file(other),file=join(other,'isolated.stl'),review=api.cad.review!
   const change=(add:boolean)=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>{sub.dispose();reject(new Error('Workspace folder event timeout'))},10000),sub=vscode.workspace.onDidChangeWorkspaceFolders(()=>{clearTimeout(timer);sub.dispose();resolve()});const ok=add?vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders!.length,0,{uri}):vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders!.findIndex(f=>f.uri.path.endsWith('/'+other.split('/').at(-1)!)),1);if(!ok){clearTimeout(timer);sub.dispose();reject(new Error('Workspace folder update was rejected before its event'))}})
   let id:string|undefined,store:import('../platform/review/ReviewEvidenceStore').ReviewEvidenceStore|undefined

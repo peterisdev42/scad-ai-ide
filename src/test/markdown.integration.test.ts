@@ -43,11 +43,11 @@ suite('Markdown preview integration', () => {
         }
     })
 
-    test('the built-in Markdown engine renders both fence aliases through the selected CLI', async function () {
-        if (process.platform === 'win32') this.skip()
+    async function verifyMarkdownRendering(exporter?: string) {
         const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'scad-markdown-editor-')))
         const uri = vscode.Uri.file(path.join(directory, 'readme.md'))
         const cli = path.join(directory, 'openscad')
+        const validStl = await readFile(path.resolve(__dirname, '../../src/test/mesh/golden/box-ascii.stl'), 'utf8')
         const trace = path.join(directory, 'source.scad')
         const config = vscode.workspace.getConfiguration('scad-ai-ide')
         const previousPath = config.inspect('openscadPath')?.globalValue
@@ -70,7 +70,7 @@ while [ "$#" -gt 0 ]; do
     if [ "$1" = "-o" ]; then shift; output="$1"; fi
     shift
 done
-printf 'solid cube\nendsolid cube\n' > "$output"
+printf '%s' ${shellQuote(validStl)} > "$output"
 `,
                 { mode: 0o755 },
             )
@@ -78,7 +78,8 @@ printf 'solid cube\nendsolid cube\n' > "$output"
             await config.update('openscadPath', '', vscode.ConfigurationTarget.Global)
             await config.update('runtimeCommand', { executable: cli, argsPrefix: ['--fixture-prefix'] }, vscode.ConfigurationTarget.Global)
             await config.update('markdown.preview.enabled', true, vscode.ConfigurationTarget.Global)
-            await config.update('markdown.preview.renderMode', 'render', vscode.ConfigurationTarget.Global)
+            await config.update('preview.exporterPath', path.join(directory, 'missing-exporter'), vscode.ConfigurationTarget.Global)
+            await config.update('markdown.preview.renderMode', 'preview', vscode.ConfigurationTarget.Global)
             const extension = vscode.extensions.all.find((item) => item.packageJSON.name === 'scad-ai-ide')
             assert.ok(extension)
             const api = (await extension.activate()) as Awaited<ReturnType<typeof activate>>
@@ -96,6 +97,7 @@ printf 'solid cube\nendsolid cube\n' > "$output"
                 await new Promise((resolve) => setTimeout(resolve, 50))
             } while (Date.now() < deadline)
             assert.equal((html.match(/data-scad-model=/g) ?? []).length, 2, html)
+            assert.match(html, /&quot;previewMode&quot;:&quot;render&quot;/, 'Legacy Preview mode falls back to Full Render')
             assert.equal((html.match(/role="tablist"/g) ?? []).length, 2)
             assert.equal((html.match(/data-scad-tab="preview" aria-selected="true"/g) ?? []).length, 2)
             assert.equal((html.match(/data-scad-panel="source"[^>]* hidden/g) ?? []).length, 2)
@@ -108,19 +110,18 @@ printf 'solid cube\nendsolid cube\n' > "$output"
             assert.match(await readFile(trace + '.args', 'utf8'), /--export-format\nbinstl\n/)
             assert.doesNotMatch(await readFile(trace + '.args', 'utf8'), /\$preview=true/)
             assert.doesNotMatch(await readFile(trace + '.args', 'utf8'), /--render\n/)
-            const exporter = process.env.SCAD_PREVIEW_EXPORTER
-            assert.ok(exporter, 'Set SCAD_PREVIEW_EXPORTER for native Markdown preview integration.')
-            const fullArguments = await readFile(trace + '.args', 'utf8')
-            await config.update('preview.exporterPath', exporter, vscode.ConfigurationTarget.Global)
-            await config.update('markdown.preview.renderMode', 'preview', vscode.ConfigurationTarget.Global)
-            const previewDeadline = Date.now() + 10000
-            do {
-                html = (await vscode.commands.executeCommand<string>('markdown.api.render', document)) ?? ''
-                if (html.includes('&quot;format&quot;:&quot;csgp&quot;')) break
-                await new Promise((resolve) => setTimeout(resolve, 50))
-            } while (Date.now() < previewDeadline)
-            assert.match(html, /&quot;format&quot;:&quot;csgp&quot;/)
-            assert.equal(await readFile(trace + '.args', 'utf8'), fullArguments, 'Prepared previews must never invoke the ordinary CLI')
+            if (exporter) {
+                const fullArguments = await readFile(trace + '.args', 'utf8')
+                await config.update('preview.exporterPath', exporter, vscode.ConfigurationTarget.Global)
+                const previewDeadline = Date.now() + 10000
+                do {
+                    html = (await vscode.commands.executeCommand<string>('markdown.api.render', document)) ?? ''
+                    if (html.includes('&quot;format&quot;:&quot;csgp&quot;')) break
+                    await new Promise((resolve) => setTimeout(resolve, 50))
+                } while (Date.now() < previewDeadline)
+                assert.match(html, /&quot;format&quot;:&quot;csgp&quot;/)
+                assert.equal(await readFile(trace + '.args', 'utf8'), fullArguments, 'Prepared previews must never invoke the ordinary CLI')
+            }
             assert.ok(extension.packageJSON.contributes['markdown.previewScripts'].includes('./dist/markdown-preview.js'))
             assert.equal(await readFile(uri.fsPath, 'utf8'), source, 'Preview must preserve the Markdown source')
         } finally {
@@ -132,6 +133,16 @@ printf 'solid cube\nendsolid cube\n' > "$output"
             await config.update('markdown.preview.renderMode', previousMode, vscode.ConfigurationTarget.Global)
             await rm(directory, { recursive: true, force: true })
         }
+    }
+
+    test('the built-in Markdown engine falls back to Full Render for both fence aliases with legacy Preview mode', async function () {
+        if (process.platform === 'win32') this.skip()
+        await verifyMarkdownRendering()
+    })
+
+    test('the built-in Markdown engine uses an explicitly configured experimental Exporter', async function () {
+        if (process.platform === 'win32' || !process.env.SCAD_PREVIEW_EXPORTER) this.skip()
+        await verifyMarkdownRendering(process.env.SCAD_PREVIEW_EXPORTER)
     })
 
     test('Markdown editor injects OpenSCAD tokens for both fence aliases and restores Markdown after the fence', async () => {

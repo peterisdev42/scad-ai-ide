@@ -134,7 +134,16 @@ export class CadWorkspaceService implements vscode.Disposable {
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration('scad-ai-ide')) invalidate(undefined, e.affectsConfiguration('scad-ai-ide.verification') ? 'all' : 'scad')
             }),
-            libraryEnvironment.onDidChange(() => invalidate(undefined, 'scad')),
+            libraryEnvironment.onDidChange(() => {
+                this.assembly?.core.refresh(true)
+                this.geometry?.invalidateScad()
+                this.assembly?.invalidateScad()
+                // The library watcher can deliver changes after an analysis has
+                // already captured them. Revalidate diagnostics against the
+                // captured library fingerprint instead of cancelling that analysis.
+                this.stale()
+                void this.refreshValidity()
+            }),
             customizer.onDidChangeValues((target) => {
                 const next = digest(customizer.getOverrides(target))
                 if (this.parameterDigests.get(target) === next) return

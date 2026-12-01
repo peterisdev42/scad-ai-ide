@@ -4,7 +4,7 @@ import { mkdir, copyFile, stat, rm, readFile, writeFile } from 'node:fs/promises
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const out=resolve(root,'site/demo/generated')
 await rm(out,{recursive:true,force:true})
@@ -21,7 +21,7 @@ await writeFile(resolve(out,'cheese-preview.json'),JSON.stringify({source:'chees
 
 await build({absWorkingDir:root,bundle:true,platform:'browser',format:'esm',target:'es2022',minify:true,legalComments:'linked',logLevel:'info',entryPoints:['site/demo/preview.ts'],tsconfig:'tsconfig.webview.json',outfile:resolve(out,'preview.js'),define:{__SCAD_DEMO_COLOR__:JSON.stringify(color)},loader:{'.stl':'binary','.glsl':'text'}})
 for(const name of ['codicon.css','codicon.ttf'])await copyFile(resolve(root,'node_modules/@vscode/codicons/dist',name),resolve(out,'codicons',name))
-execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','build','--prefix','tools/pages-workbench'],{cwd:root,stdio:'inherit',env:{...process.env,NODE_OPTIONS:'--max-old-space-size=6144'}})
+execSync('npm run build --prefix tools/pages-workbench',{cwd:root,stdio:'inherit',env:{...process.env,NODE_OPTIONS:'--max-old-space-size=6144'}})
 for(const name of ['cheese.3mf','cheese-preview.json','preview.js','workbench/index.html','codicons/codicon.css','codicons/codicon.ttf'])if(!(await stat(resolve(out,name))).size)throw Error('Empty demo asset: '+name)
 
 

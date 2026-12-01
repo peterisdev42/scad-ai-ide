@@ -99,7 +99,11 @@ export class ScadClient {
             this.outputChannel.append(result.log.slice(0, 131072))
             if (result.status === 'CANCELLED') throw new Error('Render cancelled')
             if (result.empty) throw Object.assign(new EmptyModelError(), { cadReported: !!publish })
-            if (result.status !== 'SUCCEEDED') throw Object.assign(new Error(`OpenSCAD exited with code ${result.exitCode}\n${result.log}`), { cadReported: !!publish })
+            if (result.status !== 'SUCCEEDED') {
+                const outputIssue = result.diagnostics.find(issue => issue.code === 'SCAD_CLI_OUTPUT_INVALID' || issue.code === 'SCAD_CLI_3MF_UNAVAILABLE')
+                const reason = outputIssue?.message ?? `OpenSCAD exited with code ${result.exitCode}\n${result.log}`
+                throw Object.assign(new Error(reason), { cadReported: !!publish })
+            }
             const dependencies = await Promise.all(
                 result.dependencies.map(async (path) => {
                     const info = await stat(path)

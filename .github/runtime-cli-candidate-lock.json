@@ -1,0 +1,135 @@
+{
+    "schemaVersion": 1,
+    "distribution": "github-actions-candidate",
+    "repository": "peterisdev42/openscad-cli-builder",
+    "releaseAssetsPublished": false,
+    "run": "https://github.com/peterisdev42/openscad-cli-builder/actions/runs/46340681238",
+    "builderCommit": "0aaa9eba970f5a6fa1599acef8f00d2ff5410274",
+    "upstreamTag": "openscad-2026.11-RC1",
+    "upstreamCommit": "2127234b37d77786a7b5b49b4493b37606c96cd5",
+    "registry": {
+        "responseSha256": "d03383157d91c556b9cb2a7027e8e3850ea541d57e75f802813faad99ae1c653",
+        "bosl2": {
+            "kind": "tag",
+            "tag": "v2.0.788",
+            "commit": "1351a9f7e5f30a95228e580d167fd4f2e184ad2c",
+            "prerelease": false,
+            "releaseUrl": "https://github.com/BelfrySCAD/BOSL2/releases/tag/v2.0.788",
+            "publishedAt": "2026-11-22T15:15:29Z",
+            "downloadUrl": "https://github.com/BelfrySCAD/BOSL2/archive/1351a9f7e5f30a95228e580d167fd4f2e184ad2c.zip"
+        },
+        "bosl2ArchiveSha256": "756e91d20766fa44837f99b0ad8f9ecfbf46a677c3708716cf73d120c5f48f1c"
+    },
+    "windowsUnicode": {
+        "windows-2022": {
+            "status": "PASS",
+            "passed": 57,
+            "count": 57,
+            "probeCommit": "76e7da7ffac669277bc7becdccce5bac7becfb4a",
+            "reportSha256": "08066d681f3a6169bf0c48e0b6940b7469e3ec65dfd69d601c5d17b945e1a8ce",
+            "nativeReportSha256": "629174fde9a304e31242d3b583dad483f0201bf1d9824032420b41ddc838e54b"
+        },
+        "windows-2025": {
+            "status": "PASS",
+            "passed": 57,
+            "count": 57,
+            "probeCommit": "76e7da7ffac669277bc7becdccce5bac7becfb4a",
+            "reportSha256": "6abc0976e6b18b44508032885d40ca1f7467132034faaadd265777b56103ccc2",
+            "nativeReportSha256": "2e6f3db47129785c296e073edd002ca06e865c3121ae807fb9fc2b5cf7a39188"
+        }
+    },
+    "targets": {
+        "darwin-arm64": {
+            "ciArtifact": {
+                "id": 15341363945,
+                "name": "openscad-cli-macos-arm64",
+                "url": "https://github.com/peterisdev42/openscad-cli-builder/actions/runs/46340681238/artifacts/15341363945"
+            },
+            "archiveName": "openscad-cli-macos-arm64.tar.gz",
+            "archiveSha256": "5282837a7049cab1307ea1f2f2f66d160824e10d63672fe9ddd2ce1286d3eff4",
+            "binarySha256": "ffe23087ad94f7e46aaa2bc5d5d4f454e450a20671bdcfda4709081b8df69130",
+            "versionOutput": "OpenSCAD version 2026.11-RC1",
+            "capabilities": {
+                "stl": "PASS",
+                "png": "PASS",
+                "3mf": "PASS"
+            },
+            "ABI": {
+                "format": "Mach-O",
+                "arch": "arm64",
+                "deploymentGate": "macOS 11.0"
+            },
+            "testReportHash": "f328be3202f62d951160d39b9f2b4ce6f40eaa093baef005ad2de0b625cf2022",
+            "patchHash": null
+        },
+        "darwin-x64": {
+            "ciArtifact": {
+                "id": 15342382649,
+                "name": "openscad-cli-macos-x64",
+                "url": "https://github.com/peterisdev42/openscad-cli-builder/actions/runs/46340681238/artifacts/15342382649"
+            },
+            "archiveName": "openscad-cli-macos-x86_64.tar.gz",
+            "archiveSha256": "423bffae55eee47ebdd03fae266d6c39e78f591c7808f5c3a765045fa0ffb4c9",
+            "binarySha256": "27a76a60940c84e186310346a68f187fcd6bbe6e501d5fdfac70f18aa3db3c2c",
+            "versionOutput": "OpenSCAD version 2026.11-RC1",
+            "capabilities": {
+                "stl": "PASS",
+                "png": "PASS",
+                "3mf": "PASS"
+            },
+            "ABI": {
+                "format": "Mach-O",
+                "arch": "x64",
+                "deploymentGate": "macOS 11.0"
+            },
+            "testReportHash": "310eece200200831782af5f53ace2d537b75ab81740b5b8c6b26631159f8cc26",
+            "patchHash": null
+        },
+        "linux-x64": {
+            "ciArtifact": {
+                "id": 15341679206,
+                "name": "openscad-cli-linux-x64",
+                "url": "https://github.com/peterisdev42/openscad-cli-builder/actions/runs/46340681238/artifacts/15341679206"
+            },
+            "archiveName": "openscad-cli-linux-x86_64.tar.gz",
+            "archiveSha256": "09b94c6e13504af0809e073f484bb48df757a26604d85a38bcb655092cc48544",
+            "binarySha256": "0433a9249e03936652b85ef43b43737057cecf47ce51f7b23769e0cc315e67a1",
+            "versionOutput": "OpenSCAD version 2026.11-RC1",
+            "capabilities": {
+                "stl": "PASS",
+                "png": "PASS",
+                "3mf": "PASS"
+            },
+            "ABI": {
+                "format": "ELF",
+                "arch": "x64",
+                "glibc": "2.35"
+            },
+            "testReportHash": "2e6eadc0177340c3faddf218607ef6bd2cc99488e4d9704df75b49a7c3761fca",
+            "patchHash": null
+        },
+        "win32-x64": {
+            "ciArtifact": {
+                "id": 15343206576,
+                "name": "openscad-cli-windows-x64",
+                "url": "https://github.com/peterisdev42/openscad-cli-builder/actions/runs/46340681238/artifacts/15343206576"
+            },
+            "archiveName": "openscad-cli-windows-x86_64.zip",
+            "archiveSha256": "32f869c67224ba8b09220b2cce6674fc7cea5c18c2e4db44338dae4a88f15c24",
+            "binarySha256": "15271efc44d4d281b95da853e878d6761a5c35237fcac79a033b45d34abe3471",
+            "versionOutput": "OpenSCAD version 2026.11-RC1",
+            "capabilities": {
+                "stl": "PASS",
+                "png": "PASS",
+                "3mf": "PASS"
+            },
+            "ABI": {
+                "format": "PE32+",
+                "arch": "x64",
+                "msvcRuntime": "14.44.35112"
+            },
+            "testReportHash": "040ffa58f043d6a078cb451f5617b8ddc044f43f8a3864fffc44d6ea8b9e3a04",
+            "patchHash": "74f7fa3808577fb6eeebd7b2baf969b8d6880fc3e002dd60f402823820555b02"
+        }
+    }
+}
