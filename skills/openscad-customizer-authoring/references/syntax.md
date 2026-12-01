@@ -1,6 +1,6 @@
 # Supported authoring subset
 
-Reference: pinned `sources/openscad` SHA `bcf45a22caa954ca56ca287994cb6dbc368c67b2` (`ParameterObject.cc`, `CommentParser.cc`, `comment_lexer.l`), plus [Customizer manual](https://en.wikibooks.org/wiki/OpenSCAD_User_Manual/Customizer), checked 2026-11-06. This IDE uses its shared static Parser, not the whole OpenSCAD interpreter. Runtime verification is independent.
+Reference: pinned upstream OpenSCAD SHA `bcf45a22caa954ca56ca287994cb6dbc368c67b2` (`ParameterObject.cc`, `CommentParser.cc`, `comment_lexer.l`), plus [Customizer manual](https://en.wikibooks.org/wiki/OpenSCAD_User_Manual/Customizer), checked 2026-11-06. This IDE uses its shared static Parser, not the whole OpenSCAD interpreter. Runtime verification is independent.
 
 | Widget | Declaration |
 |---|---|

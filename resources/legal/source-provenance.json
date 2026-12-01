@@ -1,0 +1,29 @@
+[
+    {
+        "name": "openscad",
+        "upstream": "https://github.com/openscad/openscad",
+        "repository": "https://github.com/peterisdev42/openscad",
+        "referenceCommit": "bcf45a22caa954ca56ca287994cb6dbc368c67b2",
+        "sourcePath": "COPYING",
+        "gitBlob": "627c964a841a48896bf9c779e7b051dd3cbfd2d7",
+        "sha256": "1805a29c3bccbc0428ce0048a1dfdeb9b1867677410e99c89c3c30932ae8c7d5",
+        "distribution": "OpenSCAD license retained in the IDE VSIX. OpenSCAD executables are distributed separately by their runtime providers, with their own corresponding sources and notices.",
+        "targetPath": "resources/legal/openscad/COPYING"
+    },
+    {
+        "name": "vscode-openscad-preview",
+        "upstream": "https://github.com/thijsdaniels/vscode-openscad-preview",
+        "repository": "https://github.com/peterisdev42/vscode-openscad-preview",
+        "referenceCommit": "5429e7ef2e499e77a2fb8613e781e859326abf90",
+        "sourcePath": "LICENSE.md",
+        "gitBlob": "750fa2fa4858c5fb0411216540b3a26bfaf4cbd2",
+        "sha256": "2821448a5414ece4451669e8660102ed1827e3f0e4fde01d6556735cf83a678b",
+        "integration": {
+            "reportedCheckoutHead": "4bbb851853bbf1780a568b70e06824a365c7dbe2",
+            "ideImportCommit": "a6afa03bd09503a87106fca44bb31a30d1fcf9ab",
+            "note": "The IDE imported a working-tree snapshot with local changes. The recorded HEAD is not a per-file origin."
+        },
+        "distribution": "MIT notice for Thijs Daniels and the adapted source and assets tracked under src/features/preview.",
+        "targetPath": "resources/legal/vscode-openscad-preview/LICENSE.md"
+    }
+]

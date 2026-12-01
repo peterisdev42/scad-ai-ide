@@ -1,0 +1,45 @@
+name: CLA Assistant
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  cla:
+    name: CLA
+    # Fail closed until the approved isolated CLA commit is configured.
+    # Update this pinned commit together with CLA_DOCUMENT_SHA for a new version.
+    if: >-
+      github.repository == 'peterisdev42/scad-ai-ide' &&
+      vars.CLA_DOCUMENT_SHA == '281c4d24d464d97f30767efcc3cceaea0ab36f85' &&
+      (github.event_name == 'pull_request_target' ||
+       (github.event.issue.pull_request != null &&
+        github.event.issue.state == 'open' &&
+        (github.event.comment.body == 'recheck' ||
+         github.event.comment.body == format('I agree to the CLA for SCAD AI IDE at commit {0}.', vars.CLA_DOCUMENT_SHA))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+    steps:
+      - name: CLA Assistant
+        uses: step-security/contributor-assistant-github-action@b9bd60bf1b766fa48dae03427059187137236239 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PERSONAL_ACCESS_TOKEN: ${{ secrets.CLA_STORAGE_TOKEN }}
+        with:
+          path-to-document: https://github.com/peterisdev42/scad-ai-ide/blob/${{ vars.CLA_DOCUMENT_SHA }}/CLA.md
+          path-to-signatures: signatures/${{ vars.CLA_DOCUMENT_SHA }}/cla.json
+          remote-organization-name: peterisdev42
+          remote-repository-name: cla-records
+          branch: scad-ai-ide
+          allowlist: peterisdev42,dependabot[bot],github-actions[bot]
+          custom-pr-sign-comment: I agree to the CLA for SCAD AI IDE at commit ${{ vars.CLA_DOCUMENT_SHA }}.
+          use-dco-flag: 'false'
+          lock-pullrequest-aftermerge: 'false'

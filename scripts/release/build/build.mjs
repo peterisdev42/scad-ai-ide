@@ -3,7 +3,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { artifactFilename, digest, validateArtifacts, validatePlan } from '../common/schema.mjs'
-import { assertCommit, git, GitCommandError, publishFile, readJson, requireRelease, run, runNpm, sha256, writeJson } from '../common/io.mjs'
+import { assertCommit, git, gitRaw, GitCommandError, publishFile, readJson, requireRelease, run, runNpm, sha256, writeJson } from '../common/io.mjs'
 import { hostTarget, lspPath, targets } from '../common/target-matrix.mjs'
 import { releaseExcludes } from './assets.mjs'
 import { verifyBinary } from './binary.mjs'
@@ -11,7 +11,31 @@ import { smokeTarget } from './smoke.mjs'
 import { readVsix, unpackLsp, verifyArtifactSet, verifyVsix } from './verify.mjs'
 
 const prepublishHook = 'node scripts/release/prepublish.mjs'
-const submodules = ['openscad', 'openscad-LSP', 'vscode-openscad-preview'].map(name => 'sources/' + name)
+const lspPathInTree = 'sources/openscad-LSP'
+const legacySubmodules = ['sources/openscad', lspPathInTree, 'sources/vscode-openscad-preview']
+
+function frozenSubmodules(stage, commit) {
+    const tree = gitRaw(stage, ['ls-tree', '-rz', commit], 5).split('\0')
+    const links = Object.fromEntries(tree.filter(entry => entry.startsWith('160000 ')).map(entry => {
+        const [, sha, path] = /^160000 commit ([0-9a-f]{40})\t([\s\S]+)$/.exec(entry)
+        return [path, sha]
+    }))
+    requireRelease(Object.hasOwn(links, lspPathInTree), `Missing frozen gitlink: ${lspPathInTree}`, 5)
+    const paths = Object.keys(links).sort()
+    requireRelease(paths.length === 1 || (paths.length === legacySubmodules.length &&
+        paths.every((path, i) => path === legacySubmodules[i])), 'Unknown frozen submodule layout', 5)
+    requireRelease(tree.some(entry => /^100(?:644|755) blob [0-9a-f]{40}\t\.gitmodules$/.test(entry)),
+        'Missing or unsafe frozen .gitmodules', 5)
+    const config = gitRaw(stage, ['config', '--null', '--blob', `${commit}:.gitmodules`, '--list'], 5)
+        .split('\0').filter(Boolean).sort()
+    const expected = paths.flatMap(path => [
+        `submodule.${path}.path\n${path}`,
+        `submodule.${path}.url\nhttps://github.com/peterisdev42/${path.slice('sources/'.length)}.git`,
+    ]).sort()
+    requireRelease(config.length === expected.length && config.every((entry, i) => entry === expected[i]),
+        'Frozen .gitmodules differs from the supported paths and URLs', 5)
+    return links
+}
 
 // Only the packaging hook and its helpers are overlaid when building older commits.
 const hookFiles = ['prepublish.mjs', 'common/io.mjs', 'common/schema.mjs', 'common/target-matrix.mjs',
@@ -54,12 +78,10 @@ export function injectVersion(stage, plan) {
 
 export function initializeStage(root, stage, plan) {
     git(stage, ['clone', '--quiet', '--no-checkout', '--shared', '--', root, '.'], 5)
-    git(stage, ['checkout', '--quiet', '--detach', plan.sourceCommit], 5)
+    git(stage, ['-c', 'submodule.recurse=false', 'checkout', '--quiet', '--detach', plan.sourceCommit], 5)
     requireRelease(git(stage, ['rev-parse', 'HEAD'], 5) === plan.sourceCommit, 'Staging source commit mismatch', 5)
-    const identities = {}
-    for (const relative of submodules) {
-        const match = /^160000 commit ([0-9a-f]{40})\t/.exec(git(stage, ['ls-tree', plan.sourceCommit, '--', relative], 5))
-        requireRelease(match, `Missing frozen gitlink: ${relative}`, 5)
+    const identities = frozenSubmodules(stage, plan.sourceCommit)
+    for (const [relative, commit] of Object.entries(identities)) {
         const source = join(root, relative)
         const destination = join(stage, relative)
         let localSource
@@ -69,9 +91,9 @@ export function initializeStage(root, stage, plan) {
             localStatus = 'local repository root differs from submodule directory'
             // Git reports an empty prefix at its worktree root. An uninitialized submodule
             // resolves to the parent repository and reports a nonempty prefix.
-            if (prefix === '') {
+            if (prefix === '' && realpathSync(source) === join(realpathSync(root), relative)) {
                 localStatus = 'frozen commit unavailable locally'
-                if (git(source, ['cat-file', '-t', match[1]], 5) === 'commit') {
+                if (git(source, ['cat-file', '-t', commit], 5) === 'commit') {
                     // Keep Git's spelling of the path when using it as a submodule URL.
                     localSource = git(source, ['rev-parse', '--show-toplevel'], 5)
                     localStatus = 'using local checkout'
@@ -90,21 +112,21 @@ export function initializeStage(root, stage, plan) {
             }
             throw error
         }
-        requireRelease(git(destination, ['rev-parse', 'HEAD'], 5) === match[1], `Staging submodule gitlink mismatch: ${relative}`, 5)
-        identities[relative] = match[1]
+        requireRelease(git(destination, ['rev-parse', 'HEAD'], 5) === commit, `Staging submodule gitlink mismatch: ${relative}`, 5)
     }
     return identities
 }
 
 async function buildTarget(root, stage, output, plan, target, options) {
     const submoduleCommits = initializeStage(root, stage, plan)
+    const requireMigratedLegal = Object.keys(submoduleCommits).length === 1
     overlayHook(root, stage)
     const engine = injectVersion(stage, plan)
     const env = { ...process.env, npm_config_cache: join(root, '.release-work/npm-cache') }
     for (const key of ['SCAD_RELEASE_STAGING', 'SCAD_RELEASE_RECEIPT', 'VSCE_PAT', 'OVSX_PAT']) delete env[key]
     const command = { cwd: stage, env, log: true }
     runNpm(['ci', '--no-audit', '--no-fund'], command)
-    const lspSource = join(stage, 'sources/openscad-LSP')
+    const lspSource = join(stage, lspPathInTree)
     const cargoOut = join(stage, '.build/lsp')
     run(process.env.CARGO || 'cargo', cargoBuildArgs(target, lspSource, cargoOut), { ...command, cwd: lspSource })
     const config = targets[target]
@@ -118,13 +140,13 @@ async function buildTarget(root, stage, output, plan, target, options) {
     copyFileSync(join(lspSource, 'LICENSE-APACHE'), join(stage, 'server/LICENSE-APACHE'))
     const receipt = join(stage, '.release-work/staging.json')
     mkdirSync(dirname(receipt), { recursive: true })
-    writeJson(receipt, { root: realpathSync(stage), plan, planSha256: digest(plan), target, lspSha256: sha256(readFileSync(executable)) })
+    writeJson(receipt, { root: realpathSync(stage), plan, planSha256: digest(plan), target, lspSha256: sha256(readFileSync(executable)), requireMigratedLegal })
     run(process.execPath, [join(root, 'node_modules/@vscode/vsce/vsce'), 'package',
         '--target', target, '--out', output, '--no-dependencies', ...(plan.preRelease ? ['--pre-release'] : [])], {
         ...command, env: { ...env, SCAD_RELEASE_STAGING: '1', SCAD_RELEASE_RECEIPT: receipt },
     })
     const checked = await verifyVsix(readVsix(output), plan, target, {
-        engine, sourceAsset: asset => readFileSync(join(stage, asset)),
+        engine, requireMigratedLegal, sourceAsset: asset => readFileSync(join(stage, asset)),
     })
     const validation = await smokeTarget({ root: join(stage, '.release-work/smoke'), executable, target,
         vscode: options.vscodeExecutable, vsix: output, plan })

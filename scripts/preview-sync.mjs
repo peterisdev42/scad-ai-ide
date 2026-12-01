@@ -56,7 +56,7 @@ try {
         }
         console.log(`已应用 ${await sync.apply(argument)} 对文件；请检查 Git diff 并运行双方验证。`)
     } else {
-        throw new Error('用法: npm run preview:sync -- status|to-ide|to-preview [--apply]；或 apply <计划 ID>。init 仅用于首次建立基线。')
+        throw new Error('用法: npm run preview:sync -- status|to-ide|to-preview [--apply]；或 apply <计划 ID>。请先设置 PREVIEW_SYNC_PREVIEW_ROOT。init 仅用于首次建立基线。')
     }
 } catch (error) {
     console.error(`Preview sync: ${error.message}`)

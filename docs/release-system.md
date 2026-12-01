@@ -5,7 +5,7 @@
 ## 环境
 
 - 安装 Node.js 22.15 或更新版本、npm、Git 和 Rust。运行 `npm ci` 安装锁定的 VSCE 4.1.1 和 OVSX 1.4.0。Rust 依赖来自 LSP 子模块的 `Cargo.lock`。
-- 开发时用 `git submodule update --init` 初始化三个子模块。Builder 在隔离 checkout 中使用源码提交的 gitlink 和 npm lockfile。
+- 开发时运行 `git submodule update --init -- sources/openscad-LSP`。Builder 根据冻结提交的树与 `.gitmodules` 校验并初始化 gitlink，同时使用该提交的 npm lockfile。当前布局只初始化 LSP，历史三子模块布局仍按冻结提交初始化三个依赖，以支持旧版许可证生成脚本。
 - 用 `rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu x86_64-pc-windows-msvc` 安装标准库。macOS 需要 Xcode Command Line Tools。Linux 交叉编译需要 Zig 和 cargo-zigbuild，Windows 交叉编译需要 cargo-xwin、LLVM 的 clang-cl 和 lld-link，以及 MSVC SDK。固定并记录实际工具版本。Windows 和 Linux 也可在对应目标主机使用 Cargo。交叉链接需要验证 Tree-sitter 的 C 依赖和系统 ABI。 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) · [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
 
 | VSIX 目标 | Rust Triple | Apple Silicon 上的 Cargo 子命令 |
@@ -47,7 +47,7 @@ npm run release:verify -- --plan releases/0.1.0/release-plan.json \
 
 本地开发可对草案增加 `--allow-unreserved`，再通过可重复的 `--target` 缩小构建范围。全部计划目标验包成功后才会生成正式的 Artifact Manifest。子集构建会保留已验包的 VSIX。之后构建全套时，可用新的 `--out` 输出目录。已有同名文件只有在字节完全一致时才可复用。
 
-Builder 使用隔离的 detached checkout。对旧提交，Builder 会将当前发布钩子和必需辅助文件覆盖到临时 staging。原有 `npm run package` 负责 Agent 校验、类型检查、Lint、生产 bundle 和许可证。打包钩子在 staging 中校验已构建资产。常规开发打包继续先编译宿主 LSP。开发 Skill 存放在 `.agents/skills/` 并从 VSIX 排除。
+Builder 使用隔离的 detached checkout。对旧提交，Builder 会将当前发布钩子和必需辅助文件覆盖到临时 staging。原有 `npm run package` 负责 Agent 校验、类型检查、Lint、生产 bundle 和许可证。打包钩子在 staging 中校验已构建资产。当前布局还校验两份迁移许可证的固定 SHA-256、LSP 许可证及 npm notices。来源清单随 VSIX 分发。常规开发打包继续先编译宿主 LSP。开发 Skill 存放在 `.agents/skills/` 并从 VSIX 排除。
 
 在每个目标系统，使用同一份 Plan、Manifest 和整套 VSIX，指向该系统实际安装的 VS Code 可执行程序。命令使用独立的 VS Code 用户配置和扩展目录。
 

@@ -20,5 +20,5 @@ if (cargo.status === 0) {
     const build = spawnSync(process.execPath, [path.join(__dirname, 'build-lsp.cjs')], { stdio: 'inherit' })
     process.exit(build.status ?? 1)
 }
-console.error('No runnable bundled OpenSCAD language server found. Install Rust stable, run git submodule update --init --recursive, then run npm run build:lsp to build sources/openscad-LSP.')
+console.error('No runnable bundled OpenSCAD language server found. Install Rust stable, run git submodule update --init -- sources/openscad-LSP, then run npm run build:lsp to build sources/openscad-LSP.')
 process.exit(1)
