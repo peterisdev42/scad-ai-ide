@@ -1,22 +1,27 @@
 // Stage original license and notice files for source imports bundled into the VSIX.
 const { readdirSync, readFileSync, mkdirSync, rmSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
+const { createHash } = require('node:crypto')
+const provenance = require('../resources/legal/source-provenance.json')
 
 const root = path.resolve(__dirname, '..')
-const submodules = ['vscode-openscad-preview', 'openscad-LSP', 'openscad']
+const sources = [
+    ...provenance.map(({ name, targetPath, sha256 }) => ({ name, directory: path.dirname(targetPath), required: path.basename(targetPath), sha256 })),
+    { name: 'openscad-LSP', directory: 'sources/openscad-LSP', required: 'LICENSE-APACHE' },
+]
 const legalFile = /^(?:licen[cs]e|copying|notice|third[-_]?party(?:[-_]?notices)?)(?:[._-].*)?$/i
 const licenseFile = /^(?:licen[cs]e|copying)(?:[._-].*)?$/i
 
 try {
     // Read every source before replacing previously staged files.
-    const bundles = submodules.map((name) => {
-        const source = path.join(root, 'sources', name)
+    const bundles = sources.map(({ name, directory, required, sha256 }) => {
+        const source = path.join(root, directory)
         let entries
         try {
             entries = readdirSync(source, { withFileTypes: true })
         } catch (error) {
-            if (error.code === 'ENOENT') {
-                throw new Error(`Missing sources/${name}. Run git submodule update --init --recursive first.`)
+            if (error.code === 'ENOENT' && name === 'openscad-LSP') {
+                throw new Error('Missing sources/openscad-LSP. Run git submodule update --init -- sources/openscad-LSP first.')
             }
             throw error
         }
@@ -24,10 +29,15 @@ try {
             .filter((entry) => entry.isFile() && legalFile.test(entry.name))
             .map((entry) => entry.name)
             .sort()
-        if (!files.some((file) => licenseFile.test(file))) {
-            throw new Error(`No LICENSE or COPYING file found in sources/${name}. Check the submodule before packaging.`)
+        if (!files.some((file) => licenseFile.test(file)) || !files.includes(required)) {
+            throw new Error(`Missing required license: ${directory}/${required}`)
         }
-        return { name, files: files.map((file) => ({ name: file, contents: readFileSync(path.join(source, file)) })) }
+        const contents = files.map((file) => ({ name: file, contents: readFileSync(path.join(source, file)) }))
+        const license = contents.find((file) => file.name === required).contents
+        if (!license.length || (sha256 && createHash('sha256').update(license).digest('hex') !== sha256)) {
+            throw new Error(`Invalid required license: ${directory}/${required}`)
+        }
+        return { name, files: contents }
     })
     // Only the scrollbar import graph is bundled; preserve its upstream notices too.
     const monacoSource = path.join(root, 'node_modules', 'monaco-editor')

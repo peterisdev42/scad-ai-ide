@@ -4,3 +4,7 @@ src/test/mesh/golden/**/*.3mf -text
 
 # The Pages Demo publishes this SCAD source with a fixed SHA-256.
 site/assets/cheese.scad text eol=lf
+
+# These upstream license files are verified byte-for-byte in release packages.
+resources/legal/openscad/COPYING -text
+resources/legal/vscode-openscad-preview/LICENSE.md -text

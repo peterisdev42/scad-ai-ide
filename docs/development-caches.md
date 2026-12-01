@@ -1,5 +1,7 @@
 # 开发模式缓存管理
 
+常规开发只需初始化固定的 LSP 源码，使用 `git submodule update --init -- sources/openscad-LSP`。第三方许可证从版本化的 `resources/legal/` 和 LSP 源码生成。Preview 双向同步按需使用显式配置的外部副本，见 [同步说明](../scripts/preview-sync/README.md)。
+
 以扩展开发模式启动 SCAD AI IDE 后，打开 **More → Development**。普通安装和扩展测试模式不显示该 Tab；宿主同样检查 `ExtensionMode.Development`，拒绝非开发模式的读取与清除消息。
 
 缓存按 `globalState`、`workspaceState`、`Memory`、`Disk` 分组，每组使用 Field / Value / Action 表格，提供 **Clear Scope**；**Clear** 清除单个字段，**Clear All Caches** 清除全部字段，**Refresh** 重新读取。表格、按钮和弹窗使用 VS Code CSS 变量，窄窗口只在表格区域横向滚动。

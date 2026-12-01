@@ -8,7 +8,7 @@ import { verifyAgentVsix } from '../../verify-agent-vsix.mjs'
 import { ReleaseError, requireRelease, sha256 } from '../common/io.mjs'
 import { validateArtifacts, validatePlan } from '../common/schema.mjs'
 import { lspPath } from '../common/target-matrix.mjs'
-import { releaseAssets } from './assets.mjs'
+import { legalProvenanceAsset, migratedLegalAssets, releaseAssets } from './assets.mjs'
 import { verifyBinary } from './binary.mjs'
 
 const maxVsix = 128 * 1024 * 1024
@@ -138,7 +138,7 @@ function readVsixManifest(raw, plan, target, engine) {
         'VSIX pre-release marker mismatch', 5)
 }
 
-export async function verifyVsix(bytes, plan, target, { sourceAsset, engine } = {}) {
+export async function verifyVsix(bytes, plan, target, { sourceAsset, engine, requireMigratedLegal = false } = {}) {
     validatePlan(plan)
     requireRelease(plan.targets.includes(target), 'Target not in Plan')
     requireRelease(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= maxVsix, 'Invalid VSIX size', 5)
@@ -147,6 +147,13 @@ export async function verifyVsix(bytes, plan, target, { sourceAsset, engine } = 
         for (const asset of [metadataXml, '[Content_Types].xml', 'extension/package.json',
             ...releaseAssets.map(file => 'extension/' + (file === 'LICENSE' ? 'LICENSE.txt' : file))]) {
             requireRelease(files[asset]?.length, `Missing packaged asset: ${asset}`, 5)
+        }
+        if (requireMigratedLegal || Object.hasOwn(files, 'extension/' + legalProvenanceAsset)) {
+            for (const [asset, digest] of Object.entries(migratedLegalAssets)) {
+                const contents = files['extension/' + asset]
+                requireRelease(contents?.length, `Missing packaged asset: ${asset}`, 5)
+                if (digest) requireRelease(sha256(contents) === digest, `Invalid packaged license: ${asset}`, 5)
+            }
         }
         const manifest = JSON.parse(files['extension/package.json'])
         requireRelease(manifest.publisher === plan.extension.publisher && manifest.name === plan.extension.name &&

@@ -53,8 +53,9 @@ The same underlying domain services power GUI actions and native VS Code Agent T
 The project is currently **source-first**. You need a compatible VS Code installation (minimum version: **1.140.0**), **Node.js 24**, npm and Git; building the language server from source may additionally require Rust/Cargo and platform build tools.
 
 ```bash
-git clone --recurse-submodules https://github.com/peterisdev42/scad-ai-ide.git
+git clone https://github.com/peterisdev42/scad-ai-ide.git
 cd scad-ai-ide
+git submodule update --init -- sources/openscad-LSP
 npm ci
 npm run prepare:lsp
 npm run compile

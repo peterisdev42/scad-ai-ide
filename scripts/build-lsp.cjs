@@ -6,7 +6,7 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const source = path.join(root, 'sources', 'openscad-LSP')
 if (!existsSync(path.join(source, 'Cargo.toml'))) {
-    console.error('Missing sources/openscad-LSP. Run git submodule update --init --recursive before building the server.')
+    console.error('Missing sources/openscad-LSP. Run git submodule update --init -- sources/openscad-LSP before building the server.')
     process.exit(1)
 }
 const target = path.join(root, '.build', 'lsp')

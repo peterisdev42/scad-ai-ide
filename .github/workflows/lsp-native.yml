@@ -4,6 +4,7 @@ on:
         branches: [main]
         paths:
             - '.github/workflows/lsp-native.yml'
+            - '.gitmodules'
             - 'sources/openscad-LSP'
             - 'scripts/release/build/smoke.mjs'
 permissions:
@@ -36,7 +37,7 @@ jobs:
                   node-version: '24'
             - name: Build the pinned LSP on its native target
               run: |
-                  git submodule update --init sources/openscad-LSP
+                  git submodule update --init -- sources/openscad-LSP
                   test "$(git -C sources/openscad-LSP rev-parse HEAD)" = "$(git rev-parse HEAD:sources/openscad-LSP)"
                   rustup toolchain install stable --profile minimal
                   test "$(rustc +stable -vV | sed -n 's/^host: //p' | tr -d '\r')" = "$LSP_TARGET"

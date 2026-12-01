@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { strToU8, strFromU8 } from 'fflate'
 import { cargoBuildArgs, initializeStage } from '../build/build.mjs'
-import { releaseAssets } from '../build/assets.mjs'
+import { migratedLegalAssets, releaseAssets } from '../build/assets.mjs'
 import { verifyVsix } from '../build/verify.mjs'
 import { attempt, git, GitCommandError, sha256, writeJson } from '../common/io.mjs'
 import { digest } from '../common/schema.mjs'
@@ -117,17 +117,15 @@ function stagingFixture(t) {
     const dependencyUrl = git(dependencies, ['rev-parse', '--show-toplevel'])
     for (const path of relative) {
         git(snapshot, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', '--', dependencyUrl, path])
+        git(snapshot, ['config', '-f', '.gitmodules', `submodule.${path}.url`,
+            `https://github.com/peterisdev42/${path.slice('sources/'.length)}.git`])
     }
-    return { root, snapshot, relative, marker }
+    return { root, snapshot, relative, marker, dependencyUrl }
 }
 
 test('detached staging uses initialized local submodules and freezes the recorded gitlinks', t => {
     const { root, snapshot, relative, marker } = stagingFixture(t)
     const untracked = 'untracked.txt'
-    for (const path of relative) {
-        // Prove staging uses the local override, even if the configured origin is unavailable.
-        git(snapshot, ['config', '-f', '.gitmodules', `submodule.${path}.url`, '../unavailable'])
-    }
     git(snapshot, ['add', '.gitmodules'])
     git(snapshot, ['commit', '--quiet', '-m', 'freeze submodules'])
     const frozen = git(snapshot, ['rev-parse', 'HEAD'])
@@ -163,41 +161,101 @@ test('detached staging uses initialized local submodules and freezes the recorde
     }
 })
 
-test('staging uses frozen .gitmodules for an uninitialized source and fails closed when it cannot fetch', t => {
+test('cleaned layout uses only the frozen LSP and rejects invalid frozen layouts', t => {
     const { root, snapshot, relative } = stagingFixture(t)
-    const [missing] = relative
-    git(snapshot, ['commit', '--quiet', '-m', 'freeze submodules'])
-    const plan = fixturePlan({ sourceCommit: git(snapshot, ['rev-parse', 'HEAD']) })
-    const submodule = git(join(snapshot, relative[0]), ['rev-parse', 'HEAD'])
-    git(snapshot, ['submodule', 'deinit', '--all'])
-    assert.equal(git(join(snapshot, missing), ['rev-parse', '--show-prefix']), `${missing}/`)
-    // Advance the workspace to an invalid origin. Staging the earlier plan must still
-    // fetch from the working origin recorded in that plan's .gitmodules.
-    git(snapshot, ['config', '-f', '.gitmodules', `submodule.${missing}.url`, '../unavailable'])
-    git(snapshot, ['commit', '--quiet', '-am', 'unavailable submodule origin'])
-    const stage = join(root, 'stage')
-    mkdirSync(stage)
-    const allowProtocol = process.env.GIT_ALLOW_PROTOCOL
-    try {
-        // Only this fixture permits file transport for .gitmodules URLs.
-        process.env.GIT_ALLOW_PROTOCOL = 'file'
-        assert.deepEqual(initializeStage(snapshot, stage, plan), Object.fromEntries(relative.map(path => [path, submodule])))
+    const [openscad, lsp, preview] = relative
+    git(snapshot, ['add', '.gitmodules'])
+    git(snapshot, ['commit', '--quiet', '-m', 'legacy layout'])
+    git(snapshot, ['rm', '--', openscad, preview])
+    git(snapshot, ['commit', '--quiet', '-m', 'LSP-only layout'])
+    const good = git(snapshot, ['rev-parse', 'HEAD'])
+    const expected = git(snapshot, ['rev-parse', `HEAD:${lsp}`])
 
-        const badStage = join(root, 'bad-stage')
-        mkdirSync(badStage)
-        assert.throws(() => initializeStage(snapshot, badStage, fixturePlan({ sourceCommit: git(snapshot, ['rev-parse', 'HEAD']) })),
+    const stage = join(root, 'cleaned-stage')
+    mkdirSync(stage)
+    assert.deepEqual(initializeStage(snapshot, stage, fixturePlan({ sourceCommit: good })), { [lsp]: expected })
+    assert.equal(existsSync(join(stage, openscad)), false)
+    assert.equal(existsSync(join(stage, preview)), false)
+
+    const invalid = [
+        [['update-index', '--force-remove', '--', lsp], /Missing frozen gitlink/],
+        [['update-index', '--add', '--cacheinfo', `160000,${expected},sources/unknown`], /Unknown frozen submodule layout/],
+        [['config', '-f', '.gitmodules', `submodule.${lsp}.url`, 'https://example.invalid/wrong.git'], /Frozen .gitmodules differs/],
+    ]
+    for (const [args, error] of invalid) {
+        git(snapshot, ['checkout', '--quiet', '--detach', good])
+        git(snapshot, args)
+        git(snapshot, ['add', '.gitmodules'])
+        git(snapshot, ['commit', '--quiet', '-m', 'invalid layout'])
+        const destination = mkdtempSync(join(root, 'invalid-stage-'))
+        assert.throws(() => initializeStage(snapshot, destination, fixturePlan({ sourceCommit: git(snapshot, ['rev-parse', 'HEAD']) })), error)
+    }
+})
+
+test('staging uses the frozen origin when the local checkout is wrong and fails if the frozen commit is unavailable', t => {
+    const { root, snapshot, relative, dependencyUrl } = stagingFixture(t)
+    git(snapshot, ['add', '.gitmodules'])
+    git(snapshot, ['commit', '--quiet', '-m', 'freeze submodules'])
+    const lsp = relative[1]
+    const frozen = git(snapshot, ['rev-parse', 'HEAD'])
+    const expected = git(snapshot, ['rev-parse', `HEAD:${lsp}`])
+    git(snapshot, ['submodule', 'deinit', '--', lsp])
+    // This fake checkout resolves to the parent repository, whose object store is not an LSP source.
+    assert.equal(git(join(snapshot, lsp), ['rev-parse', '--show-prefix']), `${lsp}/`)
+    const env = {
+        GIT_ALLOW_PROTOCOL: 'file',
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: `url.${dependencyUrl}.insteadOf`,
+        GIT_CONFIG_VALUE_0: 'https://github.com/peterisdev42/openscad-LSP.git',
+    }
+    const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+    Object.assign(process.env, env)
+    try {
+        const stage = mkdtempSync(join(root, 'fallback-'))
+        assert.deepEqual(initializeStage(snapshot, stage, fixturePlan({ sourceCommit: frozen })),
+            Object.fromEntries(relative.map(path => [path, expected])))
+        const missing = '1'.repeat(40)
+        git(snapshot, ['update-index', '--add', '--cacheinfo', `160000,${missing},${lsp}`])
+        git(snapshot, ['commit', '--quiet', '-m', 'unavailable frozen dependency'])
+        const destination = mkdtempSync(join(root, 'unavailable-'))
+        assert.throws(() => initializeStage(snapshot, destination, fixturePlan({ sourceCommit: git(snapshot, ['rev-parse', 'HEAD']) })),
             error => {
                 assert.ok(error instanceof GitCommandError)
                 assert.equal(error.code, 5)
-                assert.match(error.message, /^Cannot initialize frozen submodule sources\/openscad:/)
+                assert.match(error.message, /^Cannot initialize frozen submodule sources\/openscad-LSP:/)
                 assert.ok(error.git.exitCode > 0)
-                assert.match(error.git.stderr, /repository|submodule path/)
-                assert.doesNotMatch(error.git.stderr, /unavailable|scad-release-build-test-/)
+                assert.doesNotMatch(error.git.stderr, /scad-release-build-test-/)
                 return true
             })
     } finally {
-        if (allowProtocol === undefined) delete process.env.GIT_ALLOW_PROTOCOL
-        else process.env.GIT_ALLOW_PROTOCOL = allowProtocol
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        }
+    }
+})
+
+test('new packages require their original license bytes and notices while historical packages remain verifiable', async () => {
+    const plan = fixturePlan()
+    const target = 'darwin-arm64'
+    const legacy = zipFixture(plan, target).bytes
+    assert.equal((await verifyVsix(legacy, plan, target)).verified, true)
+    await assert.rejects(verifyVsix(legacy, plan, target, { requireMigratedLegal: true }), /source-provenance/)
+    const additions = files => {
+        for (const [asset, digest] of Object.entries(migratedLegalAssets)) {
+            const source = asset.replace(/^licenses\//, 'resources/legal/')
+            files['extension/' + asset] = digest ? readFileSync(new URL(`../../../${source}`, import.meta.url)) : strToU8('fixture')
+        }
+    }
+    assert.equal((await verifyVsix(zipFixture(plan, target, additions).bytes, plan, target)).verified, true)
+    for (const [asset, digest] of Object.entries(migratedLegalAssets)) {
+        const bytes = zipFixture(plan, target, files => {
+            additions(files)
+            if (digest) files['extension/' + asset] = strToU8('corrupt')
+            else delete files['extension/' + asset]
+        }).bytes
+        await assert.rejects(verifyVsix(bytes, plan, target, { requireMigratedLegal: true }),
+            digest ? /Invalid packaged license/ : /Missing packaged asset/)
     }
 })
 

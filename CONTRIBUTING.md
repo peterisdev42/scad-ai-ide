@@ -7,8 +7,8 @@ SCAD AI IDE 是 VS Code workspace 扩展。Node.js 代码运行在 Extension Hos
 使用 Node.js 24、npm，以及满足 `package.json` 中 `engines.vscode` 要求的 VS Code。构建语言服务还需要 Rust stable 和 Cargo。
 
 ```sh
+git submodule update --init -- sources/openscad-LSP
 npm ci
-git submodule update --init --recursive
 npm run prepare:lsp
 npm run compile
 ```

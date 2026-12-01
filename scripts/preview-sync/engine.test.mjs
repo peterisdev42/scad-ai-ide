@@ -3,6 +3,7 @@ import test from 'node:test'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { PreviewSync, hash } from './engine.mjs'
@@ -234,13 +235,18 @@ test('a baseline change invalidates an already reviewed plan', async (t) => {
 test('current repository snapshot round-trips a real viewport change without copying adapters', async (t) => {
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     const { config: actualConfig } = await import('./config.mjs')
-    const previewRoot = path.resolve(project, process.env.PREVIEW_SYNC_PREVIEW_ROOT || actualConfig.roots.preview)
-    try {
-        await fs.access(path.join(previewRoot, 'package.json'))
-    } catch {
+    if (!process.env.PREVIEW_SYNC_PREVIEW_ROOT) {
         t.skip('Set PREVIEW_SYNC_PREVIEW_ROOT to run the external repository integration test')
         return
     }
+    const previewRoot = path.resolve(project, process.env.PREVIEW_SYNC_PREVIEW_ROOT)
+    try {
+        await fs.access(path.join(previewRoot, 'package.json'))
+    } catch {
+        assert.fail('PREVIEW_SYNC_PREVIEW_ROOT does not contain a Preview package.json')
+    }
+    const original = new PreviewSync(project, { previewRoot })
+    await original.changes()
     const fixtureConfig = { ...actualConfig, roots: { preview: 'preview', ide: 'ide' } }
     const realFormatter = createRequire(path.join(project, 'package.json'))('prettier')
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-sync-snapshot-'))
@@ -257,6 +263,8 @@ test('current repository snapshot round-trips a real viewport change without cop
     for (const side of ['preview', 'ide']) {
         const base = fixtureConfig.roots[side]
         const sourceRoot = side === 'ide' ? project : previewRoot
+        await fs.mkdir(path.join(root, base))
+        execFileSync('git', ['init', '--quiet'], { cwd: path.join(root, base) })
         for (const [preview, ide] of actualConfig.trees) {
             await copy(`${base}/${side === 'preview' ? preview : ide}`, path.join(sourceRoot, side === 'preview' ? preview : ide))
         }
@@ -295,11 +303,11 @@ test('current repository snapshot round-trips a real viewport change without cop
 test('standalone IDE owns baselines and accepts a relocated external checkout', async (t) => {
     const f = await fixture(t)
     const ideRoot = path.join(f.root, 'ide')
-    const external = path.join(f.root, 'external-preview')
+    const external = path.join(f.root, '外部 Preview')
     await fs.rename(path.join(f.root, 'preview'), external)
     await fs.rename(path.join(f.root, '.preview-sync'), path.join(ideRoot, '.preview-sync'))
     const localConfig = { ...config, roots: { ide: '.', preview: '../missing-default' } }
-    const sync = new PreviewSync(ideRoot, { config: localConfig, formatter, previewRoot: external })
+    const sync = new PreviewSync(ideRoot, { config: localConfig, formatter, previewRoot: path.relative(ideRoot, external) })
     assert.deepEqual((await sync.changes()).rows, [])
     await fs.writeFile(path.join(external, 'src/model.txt'), 'standalone change\n')
     const { plan } = await sync.plan('to-ide')
@@ -310,4 +318,46 @@ test('standalone IDE owns baselines and accepts a relocated external checkout', 
     await fs.symlink(external, linked)
     const unsafe = new PreviewSync(ideRoot, { config: localConfig, formatter, previewRoot: linked })
     await assert.rejects(unsafe.changes(), /符号链接/)
+})
+
+test('missing, unrelated and aliased Preview roots leave source and baseline bytes intact', async (t) => {
+    const { root } = await fixture(t)
+    const ide = path.join(root, 'ide')
+    const preview = path.join(root, 'preview')
+    const baseline = path.join(root, '.preview-sync', 'state.json')
+    const original = await fs.readFile(baseline)
+    const scoped = { ...config, roots: { preview: null, ide: 'ide' } }
+    for (const [previewRoot, message] of [
+        [undefined, /PREVIEW_SYNC_PREVIEW_ROOT/],
+        ['missing', /仓库未就绪/],
+        ['ide', /不同的工作副本/],
+    ]) {
+        const sync = new PreviewSync(root, { config: scoped, formatter, previewRoot })
+        await assert.rejects(sync.changes(), message)
+        await assert.rejects(sync.plan('to-preview'), message)
+        await assert.rejects(sync.acknowledgeHost(), message)
+    }
+    const unrelated = new PreviewSync(ide, { formatter, previewRoot: preview })
+    await assert.rejects(unrelated.changes(), /name 必须为/)
+    const incomplete = path.join(root, 'incomplete')
+    await fs.mkdir(incomplete)
+    await fs.writeFile(path.join(incomplete, 'package.json'), '{"name":"vscode-openscad-preview"}')
+    const missingTrees = new PreviewSync(ide, { formatter, previewRoot: incomplete })
+    await assert.rejects(missingTrees.changes(), /仓库未就绪/)
+    assert.deepEqual(await fs.readFile(baseline), original)
+    assert.deepEqual((await fs.readdir(path.dirname(baseline))).sort(), ['objects', 'state.json'])
+    assert.deepEqual(await fs.readFile(path.join(ide, 'src/model.txt')), await fs.readFile(path.join(preview, 'src/model.txt')))
+})
+
+test('reviewed plans are bound to the selected checkout even when a replacement has identical files', async (t) => {
+    const f = await fixture(t)
+    await f.write('preview', 'change to review\n')
+    const { plan, folder } = await f.sync.plan('to-ide')
+    const alternate = path.join(f.root, 'other checkout')
+    await fs.cp(path.join(f.root, 'preview'), alternate, { recursive: true })
+    const other = new PreviewSync(f.root, { config, formatter, previewRoot: alternate })
+    await assert.rejects(other.apply(plan.id), /工作副本已变化/)
+    delete plan.checkout
+    await fs.writeFile(path.join(folder, 'plan.json'), JSON.stringify(plan))
+    await assert.rejects(f.sync.apply(plan.id), /工作副本已变化/)
 })

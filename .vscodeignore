@@ -52,6 +52,7 @@ site/**
 releases/**
 .release-work/**
 docs/release-system.md
+Submodule-Cleanup-Report.md
 docs/specs/**
 **/.env
 **/.env.*

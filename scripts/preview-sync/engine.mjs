@@ -15,7 +15,11 @@ export class PreviewSync {
     constructor(root, { config = defaultConfig, formatter, previewRoot } = {}) {
         this.root = path.resolve(root)
         this.config = config
-        this.roots = Object.fromEntries(Object.entries(config.roots).map(([side, directory]) => [side, path.resolve(this.root, side === 'preview' && previewRoot ? previewRoot : directory)]))
+        const external = previewRoot?.trim() ? previewRoot : config.roots.preview
+        this.roots = {
+            ide: path.resolve(this.root, config.roots.ide),
+            preview: external ? path.resolve(this.root, external) : null,
+        }
         this.directory = path.join(this.root, '.preview-sync')
         this.formatter = formatter ?? createRequire(path.join(this.roots.ide, 'package.json'))('prettier')
     }
@@ -25,16 +29,37 @@ export class PreviewSync {
         return hash(Buffer.from(JSON.stringify(mapping)))
     }
     async checkRoots() {
+        if (!this.roots.preview) {
+            throw new Error('请设置 PREVIEW_SYNC_PREVIEW_ROOT，指向独立的 vscode-openscad-preview 工作副本。')
+        }
+        const canonical = {}
         for (const side of ['preview', 'ide']) {
-            const manifest = await this.safe(side, 'package.json')
             try {
-                if (!(await fs.stat(manifest)).isFile()) {
+                const manifest = await this.safe(side, 'package.json')
+                const stats = await fs.stat(manifest)
+                if (!stats.isFile()) {
                     throw new Error('package.json 不是文件')
                 }
+                canonical[side] = await fs.realpath(this.roots[side])
+                if (side === 'preview' && this.config === defaultConfig) {
+                    const metadata = JSON.parse(await fs.readFile(manifest, 'utf8'))
+                    if (metadata.name !== 'vscode-openscad-preview') {
+                        throw new Error('package.json 的 name 必须为 vscode-openscad-preview')
+                    }
+                    for (const [tree] of this.config.trees) {
+                        if (!(await fs.stat(await this.safe(side, tree))).isDirectory()) {
+                            throw new Error(`缺少映射目录 ${tree}`)
+                        }
+                    }
+                }
             } catch (error) {
-                throw new Error(`仓库未就绪，拒绝将缺失目录当作批量删除: ${this.config.roots[side]} (${error.message})`)
+                throw new Error(`仓库未就绪，拒绝将缺失目录当作批量删除: ${this.roots[side]} (${error.message})`)
             }
         }
+        if (canonical.preview === canonical.ide) {
+            throw new Error('Preview 与 IDE 必须使用不同的工作副本。')
+        }
+        return hash(Buffer.from(JSON.stringify(canonical)))
     }
     async initialize() {
         await this.checkRoots()
@@ -68,13 +93,13 @@ export class PreviewSync {
         })
     }
     async state() {
-        await this.checkRoots()
+        const checkout = await this.checkRoots()
         const bytes = await fs.readFile(path.join(this.directory, 'state.json'))
         const state = JSON.parse(bytes)
         if (state.version !== 1 || state.formatter !== this.formatter.version || state.config !== this.configHash()) {
             throw new Error('同步协议、Prettier 版本或映射配置变化；请先迁移基线，不能丢弃现有同步历史。')
         }
-        return { state, digest: hash(bytes) }
+        return { state, digest: hash(bytes), checkout }
     }
     async locked(work) {
         const file = path.join(this.directory, 'lock')
@@ -93,6 +118,9 @@ export class PreviewSync {
             throw new Error(`非法同步路径: ${side}/${relative}`)
         }
         const base = this.roots[side]
+        if (!base) {
+            throw new Error('请设置 PREVIEW_SYNC_PREVIEW_ROOT。')
+        }
         const target = path.resolve(base, relative)
         if (!target.startsWith(base + path.sep)) {
             throw new Error(`路径越界: ${relative}`)
@@ -181,7 +209,7 @@ export class PreviewSync {
         if (side === 'preview' && pair.preview.startsWith('src/test/')) {
             text = text.replaceAll('../../features/preview/webview/', '../webview/')
         }
-        const options = await this.formatter.resolveConfig(path.join(this.root, this.config.roots[side], pair[side]))
+        const options = await this.formatter.resolveConfig(await this.safe(side, pair[side]))
         return Buffer.from(await this.formatter.format(text, { ...options, parser: 'typescript' }))
     }
     async blob(bytes) {
@@ -280,13 +308,13 @@ export class PreviewSync {
             throw new Error('方向必须是 to-ide 或 to-preview')
         }
         return this.locked(async () => {
-            const { state, digest } = await this.state()
+            const { state, digest, checkout } = await this.state()
             const sourceSide = direction === 'to-ide' ? 'preview' : 'ide'
             const targetSide = sourceSide === 'preview' ? 'ide' : 'preview'
             const id = randomUUID()
             const folder = path.join(this.directory, 'plans', id)
             await fs.mkdir(folder, { recursive: true })
-            const plan = { version: 1, id, direction, sourceSide, targetSide, state: digest, entries: [], warnings: await this.warnings(state) }
+            const plan = { version: 1, id, direction, sourceSide, targetSide, state: digest, checkout, entries: [], warnings: await this.warnings(state) }
             for (const pair of await this.pairs(state)) {
                 const entry = state.entries[pair.preview]
                 const sourceRaw = await this.read(sourceSide, pair[sourceSide])
@@ -341,7 +369,10 @@ export class PreviewSync {
         return this.locked(async () => {
             const folder = path.join(this.directory, 'plans', id)
             const plan = JSON.parse(await fs.readFile(path.join(folder, 'plan.json'), 'utf8'))
-            const { state, digest } = await this.state()
+            const { state, digest, checkout } = await this.state()
+            if (plan.checkout !== checkout) {
+                throw new Error('同步工作副本已变化，请重新生成同步计划。')
+            }
             if (plan.state !== digest) {
                 throw new Error('基线已变化，请重新生成同步计划。')
             }

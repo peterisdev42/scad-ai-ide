@@ -18,6 +18,8 @@ npm run preview:sync -- to-preview
 npm run preview:sync -- apply <计划ID>
 ```
 
+切换工作副本或沿用迁移前的同步计划时，重新生成并审阅计划。工作副本位置仅用于本机选择和计划校验，共享基线仍使用同一映射指纹。
+
 确定要应用时，也可直接运行：
 
 ```sh
@@ -27,10 +29,12 @@ npm run preview:sync -- to-preview --apply
 
 `--apply` 仅在整个计划无冲突时写入。一项冲突也会阻止整批应用，源码和同步基线均保持不变。默认命令只生成审阅材料；不要求两份仓库先提交，也不会把旧的 IDE 宿主适配当成新改动反向导出。
 
-默认使用 `sources/vscode-openscad-preview` 子模块，首次使用前运行 `git submodule update --init --recursive`。独立克隆或更换目录时，可通过环境变量指定外部仓库（相对路径以本插件根目录为基准）：
+需要同步时，将 Preview 单独克隆到 IDE 仓库外，通过 `PREVIEW_SYNC_PREVIEW_ROOT` 显式指定工作副本。相对路径以 IDE 根目录为基准。
 
 ```sh
-PREVIEW_SYNC_PREVIEW_ROOT=/path/to/vscode-openscad-preview npm run preview:sync -- status
+git clone https://github.com/peterisdev42/vscode-openscad-preview.git ../vscode-openscad-preview
+export PREVIEW_SYNC_PREVIEW_ROOT=../vscode-openscad-preview
+npm run preview:sync -- status
 ```
 
 所有同步命令使用同一设置。外部路径不写入共享基线；更换路径应指向同一 Preview 项目的对应工作副本。缺少外部仓库时会拒绝同步，不影响插件构建和运行。

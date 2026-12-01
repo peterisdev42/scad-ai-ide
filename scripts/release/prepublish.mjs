@@ -1,10 +1,10 @@
-import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readJson, requireRelease, runNpm, sha256 } from './common/io.mjs'
 import { digest, validatePlan } from './common/schema.mjs'
 import { lspPath } from './common/target-matrix.mjs'
-import { releaseAssets } from './build/assets.mjs'
+import { legalProvenanceAsset, migratedLegalAssets, releaseAssets } from './build/assets.mjs'
 import { verifyBinary } from './build/binary.mjs'
 
 export function checkStage(root, receiptPath) {
@@ -21,11 +21,13 @@ export function checkStage(root, receiptPath) {
     const lsp = lspPath(target)
     requireRelease(readdirSync(join(root, 'server')).sort().join() === ['LICENSE-APACHE', target].sort().join() &&
         readdirSync(join(root, 'server', target)).join() === lsp.split('/').at(-1), 'Stage must contain one target server', 5)
-    for (const asset of [lsp, ...releaseAssets]) {
+    const legal = receipt.requireMigratedLegal || existsSync(join(root, legalProvenanceAsset)) ? migratedLegalAssets : {}
+    for (const asset of [lsp, ...releaseAssets, ...Object.keys(legal)]) {
         const file = join(root, asset)
-        const stat = lstatSync(file)
-        requireRelease(stat.isFile() && stat.size > 0 && realpathSync(file) === join(actualRoot, asset),
+        const stat = existsSync(file) && lstatSync(file)
+        requireRelease(stat && stat.isFile() && stat.size > 0 && realpathSync(file) === join(actualRoot, asset),
             `Missing or unsafe staged asset: ${asset}`, 5)
+        if (legal[asset]) requireRelease(sha256(readFileSync(file)) === legal[asset], `Invalid staged license: ${asset}`, 5)
     }
     const bytes = readFileSync(join(root, lsp))
     requireRelease(sha256(bytes) === receipt.lspSha256, 'Staged LSP hash mismatch', 5)
