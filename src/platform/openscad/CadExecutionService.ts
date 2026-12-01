@@ -10,6 +10,7 @@ import type { CadExecutionResult, CadParameters, ExecutionStatus } from '../../c
 import { BoundedCliLog, normalizeCliDiagnostics } from '../../core/cad/diagnostics'
 import { runtimeExecutableFiles } from './runtimeIdentity'
 import { readCliDependencies } from '../../core/formats/dependencies'
+import { validateRenderedMesh, validateRenderedPng } from '../../core/formats/renderedOutput'
 
 export interface ExecutionRequest {
     command: LaunchCommand
@@ -219,6 +220,10 @@ export class CadExecutionService {
             const diagnostics = normalizeCliDiagnostics(log, emptyOutput || result.status === 'TIMED_OUT' || result.status === 'CANCELLED' ? 0 : result.code)
             let status = result.status
             if (status === 'SUCCEEDED' && diagnostics.some((d) => d.severity === 'error')) status = 'FAILED'
+            if ((status === 'SUCCEEDED' || status === 'FAILED') && request.format === '3mf' && /Export to 3MF format was not enabled/i.test(log)) {
+                status = 'FAILED'
+                diagnostics.push({ code: 'SCAD_CLI_3MF_UNAVAILABLE', severity: 'error', message: 'The selected OpenSCAD build has no 3MF export support. Select another OpenSCAD runtime or export STL.', trace: [] })
+            }
             const empty = emptyOutput && !diagnostics.some((d) => d.severity === 'error')
             const readingStarted = performance.now()
             let content: Buffer = Buffer.alloc(0)
@@ -227,9 +232,14 @@ export class CadExecutionService {
                     const info = await stat(output)
                     if (info.size > (request.format === 'csg' ? 2 : request.format === 'png' ? 8 : 128) * 1048576) throw new Error('OpenSCAD output exceeds its byte budget.')
                     content = await readFile(output)
-                    if (!content.length && !empty) throw new Error('OpenSCAD produced an empty output.')
+                    if (!empty) {
+                        if (!content.length) throw new Error('OpenSCAD produced an empty output.')
+                        if (request.format === 'stl' || request.format === '3mf') validateRenderedMesh(content, request.format)
+                        if (request.format === 'png' && image) validateRenderedPng(content, image.size)
+                    }
                 } catch (error) {
                     status = 'FAILED'
+                    content = Buffer.alloc(0)
                     diagnostics.push({ code: 'SCAD_CLI_OUTPUT_INVALID', severity: 'error', message: error instanceof Error ? error.message : String(error), trace: [] })
                 }
             }

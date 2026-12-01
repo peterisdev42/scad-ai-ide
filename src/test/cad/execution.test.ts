@@ -3,6 +3,8 @@ import test from 'node:test'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { PNG } from 'pngjs'
 import { CadExecutionService } from '../../platform/openscad/CadExecutionService'
 
 async function fixture() {
@@ -13,8 +15,13 @@ async function fixture() {
     await writeFile(
         script,
         `import {readFileSync,writeFileSync} from 'node:fs';
-const args=process.argv.slice(2); if(args.includes('--help')){console.log(' -o output\\n -d deps\\n --export-format format');process.exit(0)}
+const args=process.argv.slice(2); if(args.includes('--help')){console.log(' -o output\\n -d deps\\n --export-format format\\n --camera --imgsize --projection --render --viewall');process.exit(0)}
 const get=flag=>args[args.indexOf(flag)+1];let text=args.at(-1)==='-'?readFileSync(0,'utf8'):readFileSync(args.at(-1),'utf8');
+if(text==='absent')process.exit(0)
+if(text==='unsupported-3mf'){console.error('Export to 3MF format was not enabled when building the application.');writeFileSync(get('-o'),'');process.exit(0)}
+if(text==='empty-model'){console.error('Current top level object is empty.');process.exit(1)}
+if(text==='empty-file'){writeFileSync(get('-o'),'');process.exit(0)}
+if(text.startsWith('base64:')){writeFileSync(get('-o'),Buffer.from(text.slice(7),'base64'));process.exit(0)}
 if(text==='sleep'){console.error('[started]');await new Promise(r=>setTimeout(r,30000))};
 if(text==='zeroerror')console.error('ERROR: Assertion false failed in file -, line 2');
 if(text==='zeroerror-stdout')console.log('ERROR: Assertion false failed in file <stdin>, line 2');
@@ -49,6 +56,40 @@ test('CLI execution uses frozen stdin, literal argument arrays and Unicode worki
             assert.equal(error.status, 'FAILED')
             assert.equal(error.diagnostics[0].code, 'SCAD_CLI_ASSERT_FAILED')
         }
+    } finally {
+        await f.cleanup()
+    }
+})
+test('CLI exports require complete, parseable mesh and PNG artifacts even when OpenSCAD exits zero', async () => {
+    const f = await fixture()
+    try {
+        const image = { camera: [0, 0, 0, 0, 0, 0, 1], projection: 'orthographic' as const, size: [2, 3] as [number, number], fit: false }
+        const fixtures = [
+            ['stl', await readFile(resolve('src/test/mesh/golden/box-ascii.stl'))],
+            ['3mf', await readFile(resolve('src/test/mesh/golden/inch.3mf'))],
+            ['png', PNG.sync.write(new PNG({ width: 2, height: 3 }))],
+        ] as const
+        const sourceFor = (bytes: Buffer) => 'base64:' + bytes.toString('base64')
+        for (const [format, bytes] of fixtures) {
+            const request = { ...f.request, format, image: format === 'png' ? image : undefined }
+            for (const source of ['absent', 'empty-file', 'wrong-format', sourceFor(bytes.subarray(0, Math.floor(bytes.length / 2)))]) {
+                const failed = await f.service.execute({ ...request, source })
+                assert.equal(failed.exitCode, 0)
+                assert.equal(failed.status, 'FAILED', `${format}: ${source.slice(0, 20)}`)
+                assert.equal(failed.content.length, 0)
+                assert.equal(failed.diagnostics.at(-1)?.code, 'SCAD_CLI_OUTPUT_INVALID')
+            }
+            const passed = await f.service.execute({ ...request, source: sourceFor(bytes) })
+            assert.equal(passed.status, 'SUCCEEDED', JSON.stringify(passed.diagnostics))
+            assert.deepEqual(passed.content, bytes)
+        }
+        const unsupported = await f.service.execute({ ...f.request, format: '3mf', source: 'unsupported-3mf' })
+        assert.equal(unsupported.status, 'FAILED')
+        assert.equal(unsupported.diagnostics.at(-1)?.code, 'SCAD_CLI_3MF_UNAVAILABLE')
+        const emptyModel = await f.service.execute({ ...f.request, format: 'stl', source: 'empty-model' })
+        assert.equal(emptyModel.empty, true)
+        assert.equal(emptyModel.content.length, 0)
+        assert.ok(!emptyModel.diagnostics.some(issue => issue.code === 'SCAD_CLI_OUTPUT_INVALID'))
     } finally {
         await f.cleanup()
     }

@@ -1,4 +1,5 @@
 import { readCsgPartHints } from '../../core/preview/csgParts'
+import { validateRenderedMesh } from '../../core/formats/renderedOutput'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -45,6 +46,7 @@ function panelFixture(render: (...args: unknown[]) => Promise<Buffer> = async ()
         require: (id: string) => {
             if (id.endsWith('/cache/CacheRegistry')) return { memoryCaches: { register: () => ({ dispose() {} }) } }
             if (id.endsWith('/formats/meshTopology')) return { queryMeshTopology: async () => ({ version: 1, meshes: [] }) }
+            if (id.endsWith('/formats/renderedOutput')) return { validateRenderedMesh }
             if (id.endsWith('/platform/notifications')) return { notifications: { previewError: (error: Error) => notices.push(error) } }
             if (id.endsWith('/renderError')) return { showRenderError: (error: Error) => notices.push(error) }
             if (id.endsWith('/PreviewProblems')) return { PreviewProblems: class { get hasSourceProblem() { return problems.has('render') } beginRender() {} openSource() {} report(error: unknown, stage: string) { problems.set(stage, error) } clear(stage: string) { problems.delete(stage) } dispose() { disposedProblems = true; problems.clear() } } }

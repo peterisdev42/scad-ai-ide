@@ -32,29 +32,48 @@ export class NumericReader {
         return value
     }
 }
+function binaryStlTriangleCount(view: DataView) {
+    if (view.byteLength < 84) return
+    const count = view.getUint32(80, true)
+    if (84 + count * 50 === view.byteLength) return count
+}
+
+function readBinaryStlFacets(view: DataView, count: number, positions?: Float64Array) {
+    for (let t = 0; t < count; t++) {
+        for (let i = 0; i < 12; i++) {
+            const value = view.getFloat32(84 + t * 50 + i * 4, true)
+            if (!Number.isFinite(value)) throw new MeshInputError('MESH_NONFINITE', `Non-finite STL data at triangle ${t}.`)
+            if (positions && i >= 3) positions[t * 9 + i - 3] = value === 0 ? 0 : value
+        }
+    }
+}
+
+/** Validate binary preview geometry without creating the arrays required for mesh analysis. */
+export function countValidatedStlTriangles(bytes: Uint8Array) {
+    if (bytes.length > meshLimits.inputBytes) throw new MeshInputError('MESH_INPUT_BUDGET', 'Input exceeds 128 MiB.', true)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const count = binaryStlTriangleCount(view)
+    if (count === undefined) return decodeStl(bytes).rawTriangles
+    readBinaryStlFacets(view, count)
+    return count
+}
+
 function decodeStl(bytes: Uint8Array): DecodedMesh {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-        decoder = new TextDecoder('utf-8', { fatal: true })
-    const count = bytes.length >= 84 ? view.getUint32(80, true) : 0
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const count = binaryStlTriangleCount(view)
     let positions: Float64Array,
         indices: Uint32Array,
         limitations: string[] = []
-    if (bytes.length >= 84 && 84 + count * 50 === bytes.length) {
+    if (count !== undefined) {
         if (count > meshLimits.triangles) throw new MeshInputError('MESH_TRIANGLE_BUDGET', 'Triangle count exceeds the analysis budget.', true)
         positions = new Float64Array(count * 9)
+        readBinaryStlFacets(view, count, positions)
         indices = new Uint32Array(count * 3)
-        for (let t = 0; t < count; t++) {
-            for (let i = 0; i < 12; i++) {
-                const value = view.getFloat32(84 + t * 50 + i * 4, true)
-                if (!Number.isFinite(value)) throw new MeshInputError('MESH_NONFINITE', `Non-finite STL data at triangle ${t}.`)
-                if (i >= 3) positions[t * 9 + i - 3] = value === 0 ? 0 : value
-            }
-            indices.set([t * 3, t * 3 + 1, t * 3 + 2], t * 3)
-        }
+        for (let index = 0; index < indices.length; index++) indices[index] = index
     } else {
         let text: string
         try {
-            text = decoder.decode(bytes)
+            text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
         } catch {
             throw new MeshInputError('MESH_STL_LENGTH', 'Binary STL length does not match its triangle count.')
         }

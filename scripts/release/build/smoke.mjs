@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { arch, release, platform } from 'node:os'
+import { arch, release, platform, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { attempt, run } from '../common/io.mjs'
 import { hostTarget } from '../common/target-matrix.mjs'
 
@@ -13,11 +14,12 @@ const frame = message => {
 export async function stdioSmoke(executable) {
     return new Promise(resolve => {
         const child = spawn(executable, ['--stdio'], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 12_000, killSignal: 'SIGKILL' })
+        const uri = pathToFileURL(join(tmpdir(), `scad-stdio-${process.pid}-${child.pid}.scad`)).href
         let buffer = Buffer.alloc(0), step = 0
         const send = message => child.stdin.write(frame(message))
         child.stdin.on('error', () => child.kill())
         child.once('error', () => resolve(false))
-        child.once('close', code => resolve(code === 0 && step === 2))
+        child.once('close', code => resolve(code === 0 && step === 3))
         child.stdout.on('data', chunk => {
             try {
                 buffer = Buffer.concat([buffer, chunk])
@@ -34,8 +36,17 @@ export async function stdioSmoke(executable) {
                     if (step === 0 && reply.id === 1 && reply.result?.capabilities) {
                         step++
                         send({ method: 'initialized', params: {} })
+                        send({ method: 'textDocument/didOpen', params: { textDocument: {
+                            uri, languageId: 'openscad', version: 1, text: 'cube(1);\n',
+                        } } })
+                        send({ method: 'textDocument/didChange', params: {
+                            textDocument: { uri, version: 2 }, contentChanges: [{ text: 'cube(1;\n' }],
+                        } })
+                    } else if (step === 1 && reply.method === 'textDocument/publishDiagnostics' &&
+                        reply.params?.uri === uri && reply.params.version === 2 && reply.params.diagnostics?.length > 0) {
+                        step++
                         send({ id: 2, method: 'shutdown' })
-                    } else if (step === 1 && reply.id === 2 && reply.result === null) {
+                    } else if (step === 2 && reply.id === 2 && reply.result === null) {
                         step++
                         child.stdin.end(frame({ method: 'exit' }))
                     }
@@ -44,7 +55,7 @@ export async function stdioSmoke(executable) {
                 child.kill('SIGKILL')
             }
         })
-        send({ id: 1, method: 'initialize', params: { processId: process.pid, rootUri: null, capabilities: {} } })
+        send({ id: 1, method: 'initialize', params: { processId: process.pid, rootUri: pathToFileURL(tmpdir()).href, capabilities: {} } })
     })
 }
 

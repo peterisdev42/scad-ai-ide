@@ -165,6 +165,9 @@ export class Toolbar extends LitElement {
                 <input id="model-color" type="color" tabindex="-1" aria-label="Model color" .value=${this.viewSettings?.get('modelColor') ?? `#${readPreviewTheme(getComputedStyle(document.body)).additive.getHexString()}`} @input=${(event: Event) => this.setModelColor((event.target as HTMLInputElement).value)} />
                 ${this.viewSettings?.get('modelColor') ? html`<scad-icon-button label="Restore default model color" @change=${() => this.setModelColor(null)}><scad-icon name="color-reset"></scad-icon></scad-icon-button>` : nothing}
             </div>
+            ${this.model && this.model.exportEnabled !== false
+                ? html`<vscode-button title="Write Model to File System" @click=${() => this.model?.export()}>Export</vscode-button>`
+                : nothing}
         `
     }
 

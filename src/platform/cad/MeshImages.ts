@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdtemp, writeFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PNG } from 'pngjs'
 import { digest } from '../../core/cad/snapshot'
 import { SharedTasks } from '../../core/cad/SharedTasks'
 import { CapabilityError } from '../../core/capabilities/CapabilityTypes'
@@ -135,11 +134,12 @@ export class MeshImages {
                         try {
                             const rendered = await cadExecution.execute({ command: runtime.command, path, source, parameters: { $preview: false }, format: 'png', env: { ...process.env }, signal: active, image: { ...cameras[i], size }, timeoutMs: 120000 })
                             if (rendered.status === 'CANCELLED') throw new DOMException('PNG cancelled', 'AbortError')
-                            if (rendered.status !== 'SUCCEEDED') return result('UNAVAILABLE', 'PNG_RENDER_UNAVAILABLE', rendered.log.slice(0, 2048))
-                            const header = Buffer.from(rendered.content.buffer, rendered.content.byteOffset, rendered.content.byteLength)
-                            if (header.length < 24 || !header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) || header.readUInt32BE(16) !== size[0] || header.readUInt32BE(20) !== size[1]) return result('UNAVAILABLE', 'PNG_OUTPUT_INVALID', 'PNG header/dimensions do not match the bounded request.')
-                            const png = PNG.sync.read(rendered.content, { checkCRC: true })
-                            if (png.width !== size[0] || png.height !== size[1]) return result('UNAVAILABLE', 'PNG_OUTPUT_INVALID', 'PNG dimensions do not match the requested image size.')
+                            if (rendered.status !== 'SUCCEEDED' || rendered.empty) {
+                                const outputIssue = rendered.diagnostics.find(issue => issue.code === 'SCAD_CLI_OUTPUT_INVALID')
+                                return outputIssue
+                                    ? result('UNAVAILABLE', 'PNG_OUTPUT_INVALID', outputIssue.message)
+                                    : result('UNAVAILABLE', 'PNG_RENDER_UNAVAILABLE', rendered.log.slice(0, 2048))
+                            }
                             const ref = await this.artifacts.put(report.snapshot.id, 'image', 'image/png', rendered.content)
                             imageLeases.push(this.artifacts.lease([ref.id]))
                             const renderSnapshotId = digest({ snapshot: report.snapshot.id, source: report.snapshot.meshSha256, mesh: mesh.sha256, camera: cameras[i], size, identity })

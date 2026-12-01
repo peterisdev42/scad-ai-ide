@@ -8,7 +8,8 @@ import { showRenderError } from '../services/renderError'
 import type { PreviewSourceProblems } from '../services/PreviewSourceProblems'
 import { PreviewProblems } from '../services/PreviewProblems'
 import { syntaxErrorMessage } from '../services/renderDiagnostics'
-import { Disposable, Memento, ProgressLocation, Uri, Webview, WebviewPanel, commands, env, window, workspace } from 'vscode'
+import { CancellationToken, Disposable, Memento, ProgressLocation, Uri, Webview, WebviewPanel, commands, env, window, workspace } from 'vscode'
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import * as os from 'os'
 import * as path from 'path'
 import * as cp from 'child_process'
@@ -17,6 +18,7 @@ import { ModelFormat } from '../../shared/types/ModelFormat'
 import { WebviewToExtensionMessage } from '../../shared/types/WebviewToExtensionMessage'
 import type { PreviewSession } from '../core/PreviewSession'
 import { queryMeshTopology } from '../../../../core/formats/meshTopology'
+import { validateRenderedMesh } from '../../../../core/formats/renderedOutput'
 
 export class ScadWebviewPanel {
     private readonly problems: PreviewProblems
@@ -419,7 +421,7 @@ export class ScadWebviewPanel {
                 {
                     value: ModelFormat.ThreeMF,
                     label: '3MF',
-                    description: 'Supports colors but requires OpenSCAD Nightly.',
+                    description: 'Requires an OpenSCAD build with 3MF export support.',
                 },
                 {
                     value: ModelFormat.STL,
@@ -457,19 +459,16 @@ export class ScadWebviewPanel {
         if (uri) {
             try {
                 // We display a localized progress UI so the user knows an on-demand background render is happening
-                await window.withProgress(
+                const exported = await window.withProgress(
                     {
                         location: ProgressLocation.Notification,
                         title: `Rendering ${format.label}...`,
-                        cancellable: false,
+                        cancellable: true,
                     },
-                    async () => {
-                        const buffer = await this.session.exportFormat(format.value)
-                        await workspace.fs.writeFile(uri, new Uint8Array(buffer))
-                    },
+                    (_progress, token) => this.withExport(format.value, token, (buffer, signal) => this.saveExport(uri, buffer, signal)),
                 )
 
-                void notifications.exported(format.label, uri.fsPath)
+                if (exported) void notifications.exported(format.label, uri.fsPath)
             } catch (error) {
                 void notifications.exportFailed(error, format.label, this.session.documentUri.toString())
             }
@@ -482,38 +481,77 @@ export class ScadWebviewPanel {
                 {
                     location: ProgressLocation.Notification,
                     title: 'Sending to Slicer...',
-                    cancellable: false,
+                    cancellable: true,
                 },
-                async () => {
+                async (_progress, token) => {
                     const config = workspace.getConfiguration('scad-ai-ide.preview')
                     const formatValue = config.get<string>('format') || 'stl'
                     const format = this.session.sourceFormat ?? (formatValue === 'stl' ? ModelFormat.STL : ModelFormat.ThreeMF)
 
-                    const buffer = await this.session.exportFormat(format)
-
-                    const activeSetName = this.session.activeSetName
-                    const appendix = activeSetName ? `_${activeSetName.replace(/[^a-z0-9]/gi, '_')}` : ''
-                    const timestamp = new Date().getTime()
-                    const tmpFilePath = path.join(os.tmpdir(), `openscad_preview${appendix}_${timestamp}.${format}`)
-                    const uri = Uri.file(tmpFilePath)
-
-                    await workspace.fs.writeFile(uri, new Uint8Array(buffer))
-
-                    const slicerExecutable = config.get<string>('slicerExecutable')
-
-                    if (slicerExecutable && slicerExecutable.trim() !== '') {
-                        cp.execFile(slicerExecutable.trim(), [tmpFilePath], (error) => {
-                            if (error) {
-                                void notifications.slicerFailed(error, this.session.documentUri.toString())
-                            }
-                        })
-                    } else {
-                        await env.openExternal(uri)
-                    }
+                    await this.withExport(format, token, async (buffer, signal) => {
+                        const activeSetName = this.session.activeSetName
+                        const appendix = activeSetName ? `_${activeSetName.replace(/[^a-z0-9]/gi, '_')}` : ''
+                        const tmpFilePath = path.join(os.tmpdir(), `openscad_preview${appendix}_${randomBytes(8).toString('hex')}.${format}`)
+                        await writeFile(tmpFilePath, buffer, { flag: 'wx' })
+                        if (signal.aborted) {
+                            await rm(tmpFilePath, { force: true })
+                            signal.throwIfAborted()
+                        }
+                        const slicerExecutable = config.get<string>('slicerExecutable')?.trim()
+                        if (slicerExecutable) {
+                            cp.execFile(slicerExecutable, [tmpFilePath], (error) => {
+                                if (error) void notifications.slicerFailed(error, this.session.documentUri.toString())
+                            })
+                        } else if (!(await env.openExternal(Uri.file(tmpFilePath)))) {
+                            throw new Error('The exported model could not be opened in a slicer.')
+                        }
+                    })
                 },
             )
         } catch (error) {
             void notifications.slicerFailed(error, this.session.documentUri.toString())
+        }
+    }
+
+    private async withExport(format: ModelFormat, token: CancellationToken, write: (buffer: Buffer, signal: AbortSignal) => Promise<void>) {
+        const controller = new AbortController()
+        const subscription = token.onCancellationRequested(() => controller.abort())
+        if (token.isCancellationRequested) controller.abort()
+        try {
+            controller.signal.throwIfAborted()
+            const buffer = await this.session.exportFormat(format, controller.signal)
+            controller.signal.throwIfAborted()
+            if (this.session.sourceFormat && (format === ModelFormat.STL || format === ModelFormat.ThreeMF)) validateRenderedMesh(buffer, format)
+            await write(buffer, controller.signal)
+            return true
+        } catch (error) {
+            if (controller.signal.aborted) return false
+            throw error
+        } finally {
+            subscription.dispose()
+        }
+    }
+
+    private async saveExport(uri: Uri, buffer: Buffer, signal: AbortSignal) {
+        if (uri.scheme !== 'file') {
+            const temporary = uri.with({ path: `${uri.path}.${randomBytes(8).toString('hex')}.tmp` })
+            try {
+                await workspace.fs.writeFile(temporary, buffer)
+                signal.throwIfAborted()
+                await workspace.fs.rename(temporary, uri, { overwrite: true })
+            } finally {
+                await workspace.fs.delete(temporary).then(undefined, () => {})
+            }
+            return
+        }
+        const directory = await mkdtemp(path.join(path.dirname(uri.fsPath), '.scad-export-'))
+        try {
+            const temporary = path.join(directory, 'model')
+            await writeFile(temporary, buffer, { flag: 'wx' })
+            signal.throwIfAborted()
+            await rename(temporary, uri.fsPath)
+        } finally {
+            await rm(directory, { recursive: true, force: true })
         }
     }
 

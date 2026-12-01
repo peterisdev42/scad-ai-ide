@@ -420,6 +420,18 @@ test('preview mode switches and performance panel stay hidden in both modes', as
     }
 })
 
+test('the Preview toolbar exports models and respects read-only embedding', async (t) => {
+    const page = await fixture(t)
+    await ready(page)
+    const button = page.locator('scad-toolbar vscode-button[title="Write Model to File System"]')
+    await button.click()
+    await page.waitForFunction(() => window.hostMessages.some(message => message.type === 'exportModel'))
+    await page.locator('scad-app').evaluate(app => {
+        app.modelContext = { ...app.modelContext, exportEnabled: false }
+    })
+    await button.waitFor({ state: 'detached' })
+})
+
 test('part color toggle distinguishes disconnected STL shells and restores manual colors without a host render', async (t) => {
     const page = await fixture(t, 'render')
     await ready(page)
