@@ -22,7 +22,7 @@ function fixture(domain?: unknown) {
     const renders: { width?: number }[] = []
     const renderModes: ('preview' | 'render')[] = []
     const disposable = { dispose() {} }
-    const module = { exports: {} as { ScadSession: new (document: unknown, customizer: CustomizerService, domain?: unknown) => { dispose(): void; currentOverrides: Record<string, unknown>; setPreviewMode(mode: 'preview' | 'render'): void } } }
+    const module = { exports: {} as { ScadSession: new (document: unknown, customizer: CustomizerService, domain?: unknown) => { dispose(): void; currentOverrides: Record<string, unknown>; refreshDocument(): void; setPreviewMode(mode: 'preview' | 'render'): void } } }
     runInNewContext(transformSync(readFileSync(new URL('../../features/preview/extension/core/ScadSession.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code, {
         module,
         Buffer,
@@ -196,5 +196,29 @@ test('Preview incomplete source never prunes stored overrides and resumes with c
     assert.equal((session as unknown as { parameterAnalysisComplete: boolean }).parameterAnalysisComplete, true)
     assert.deepEqual(session.currentOverrides, { width: 0.7 })
     assert.deepEqual(service.getOverrides('file:///model.scad'), { width: 0.7 })
+    session.dispose()
+})
+
+test('Preview refreshes open Customizer controls when the runtime text limit changes', () => {
+    const { service, session, changeSource, renders } = fixture()
+    const source = 'label="Ω😀"; // 1'
+    changeSource(source)
+    session.refreshDocument()
+    assert.throws(() => service.set('label', '😀'), /1 UTF-8 bytes/)
+
+    service.widenTextLimits = true
+    changeSource(source)
+    session.refreshDocument()
+    service.set('label', '😀')
+    assert.deepEqual(renders.at(-1), { label: '😀' })
+    assert.throws(() => service.set('label', 'aaaaa😀'), /6 UTF-8 bytes/)
+    assert.deepEqual(session.currentOverrides, { label: '😀' })
+
+    service.widenTextLimits = false
+    changeSource(source)
+    session.refreshDocument()
+    assert.deepEqual(renders.at(-1), {})
+    assert.deepEqual(service.getOverrides('file:///model.scad'), {})
+    assert.equal(service.parameters[0].defaultValue, 'Ω😀')
     session.dispose()
 })

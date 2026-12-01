@@ -8,7 +8,7 @@ import { ideCompatibilityProjection } from './fixtures/CustomizerCompatibilityPr
 // Run: npm run compile-tests && node --test out/test/customizerCompatibility.acceptance.js
 const corpus = JSON.parse(readFileSync('src/test/fixtures/customizer-compatibility.json', 'utf8')) as {
     referenceOpenSCADCommit: string
-    cases: Array<{ id: string; source: string; expectedIDEParameters: unknown[]; expectedNativeProjection: unknown[]; nativeBuildCommit: string }>
+    cases: Array<{ id: string; source: string; expectedIDEParameters: Record<string, unknown>[]; expectedNativeProjection: unknown[]; nativeBuildCommit: string; widenedMaxLength?: number }>
 }
 for (const fixture of corpus.cases) {
     test(`native compatibility: ${fixture.id}`, () => {
@@ -18,5 +18,10 @@ for (const fixture of corpus.cases) {
         const analysis = analyzeCustomizerSource(fixture.source)
         assert.equal(analysis.complete, true)
         assert.deepEqual(analysis.parameters.map(ideCompatibilityProjection), fixture.expectedIDEParameters)
+        const widened = analyzeCustomizerSource(fixture.source, { widenTextLimits: true })
+        const expectedWidened = fixture.widenedMaxLength === undefined
+            ? fixture.expectedIDEParameters
+            : fixture.expectedIDEParameters.map(parameter => ({ ...parameter, maxLength: fixture.widenedMaxLength }))
+        assert.deepEqual(widened.parameters.map(ideCompatibilityProjection), expectedWidened)
     })
 }

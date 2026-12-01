@@ -281,7 +281,7 @@ export class CadWorkspaceService implements vscode.Disposable {
         this.parameterDigests.set(uri.toString(), digest(overrides))
         while (this.parameterDigests.size > 128) this.parameterDigests.delete(this.parameterDigests.keys().next().value!)
         if (Object.keys(overrides).length) {
-            const analysis = analyzeCustomizerSource(text)
+            const analysis = analyzeCustomizerSource(text, { widenTextLimits: this.customizer.widenTextLimits })
             for (const [name, value] of Object.entries(overrides)) {
                 const parameter = analysis.parameters.find((p) => p.name === name)
                 if (!analysis.complete || !parameter || validateValue(parameter, value)) unresolvedInputs.push(`CUSTOMIZER_OVERRIDE_INVALID:${name}`)

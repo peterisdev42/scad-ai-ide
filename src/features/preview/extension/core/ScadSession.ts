@@ -105,9 +105,9 @@ export class ScadSession {
         return this.document.uri
     }
 
-    private refreshDocument() {
+    public refreshDocument() {
         if (this.disposed) return
-        const parser = new ScadParser(this.document.getText())
+        const parser = new ScadParser(this.document.getText(), this.customizer.widenTextLimits)
         const saved = this.customizer.getOverrides(this.documentUri.toString())
         this.analysisComplete = parser.complete
         if (parser.complete) {
@@ -200,7 +200,7 @@ export class ScadSession {
         })
 
         // A preset can arrive before the asynchronous file watcher has read the source.
-        const initialParser = new ScadParser(document.getText())
+        const initialParser = new ScadParser(document.getText(), customizer.widenTextLimits)
         this.analysisComplete = initialParser.complete
         this.scadParameters.updateDefinitions(initialParser.parameters)
         this.scadParameters.replaceOverrides(customizer.getOverrides(this.documentUri.toString()), initialParser.complete)

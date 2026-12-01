@@ -23,7 +23,7 @@ export function widgetFor(parameter: Parameter): CustomizerWidget {
     return typeof parameter.defaultValue === 'boolean' ? 'checkbox' : typeof parameter.defaultValue === 'string' ? 'textbox' : 'spinbox'
 }
 
-export function analyzeCustomizerSource(source: string, options: { maxDiagnostics?: number; includeCandidates?: boolean } = {}): CustomizerSourceAnalysis {
+export function analyzeCustomizerSource(source: string, options: { maxDiagnostics?: number; includeCandidates?: boolean; widenTextLimits?: boolean } = {}): CustomizerSourceAnalysis {
     const empty: CustomizerSourceAnalysis = { parameters: [], candidates: [], diagnostics: [], complete: false, incompleteReasons: ['sourceLimit'], omitted: { parameters: 0, diagnostics: 0, candidates: 0 } }
     if (source.length > SOURCE_LIMIT || utf8Length(source) > SOURCE_LIMIT) return empty
     const scan = scanCustomizer(source)
@@ -35,7 +35,11 @@ export function analyzeCustomizerSource(source: string, options: { maxDiagnostic
     const visible = new Set(scan.parameters)
     const parameters = scan.parameters.map((p) => {
         const d = byParameter.get(p)!
-        return { ...p, widget: widgetFor(p), declarationRange: coordinates(d), annotationRange: d.annotation && coordinates(d.annotation), descriptionRange: d.description && coordinates(d.description) }
+        // Some runtimes raise an explicit text limit to fit the default's UTF-8 bytes.
+        const limit = options.widenTextLimits && p.maxLength !== undefined && typeof p.defaultValue === 'string'
+            ? { maxLength: Math.max(p.maxLength, utf8Length(p.defaultValue)) }
+            : {}
+        return { ...p, ...limit, widget: widgetFor(p), declarationRange: coordinates(d), annotationRange: d.annotation && coordinates(d.annotation), descriptionRange: d.description && coordinates(d.description) }
     })
     // A later top-level assignment can remove an otherwise supported control.
     // Report the observable loss, not legal duplicate assignments in general.

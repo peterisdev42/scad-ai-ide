@@ -795,6 +795,7 @@
     },
     {
       "id": "text-length",
+      "widenedMaxLength": 6,
       "source": "name=\"abcdef\"; // 3\n",
       "expectedNativeParameters": [
         "name"
@@ -1368,6 +1369,7 @@
     },
     {
       "id": "phase1-textImport",
+      "widenedMaxLength": 6,
       "source": "label=\"abcdef\"; // 3\necho(label);\n",
       "expectedNativeParameters": [
         "label"
@@ -1395,6 +1397,7 @@
     },
     {
       "id": "phase1-utf8Import",
+      "widenedMaxLength": 6,
       "source": "label=\"Ω😀\"; // 1\necho(label);\n",
       "expectedNativeParameters": [
         "label"

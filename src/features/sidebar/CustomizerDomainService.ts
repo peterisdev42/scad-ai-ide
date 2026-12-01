@@ -12,6 +12,7 @@ export class CustomizerDomainService implements vscode.Disposable {
     revision = 0
     private loadedTarget?: string
     private loadedSource?: string
+    private loadedTextLimits?: boolean
     readonly presets: CustomizerPresets
     private readonly changed = new vscode.EventEmitter<void>()
     readonly onDidChange = this.changed.event
@@ -97,13 +98,20 @@ export class CustomizerDomainService implements vscode.Disposable {
         }
     }
 
+    refreshRuntimeTextLimits(): void {
+        if (this.disposed) return
+        const document = vscode.workspace.textDocuments.find(document => !document.isClosed && document.uri.toString() === this.service.target)
+        if (document) this.load(document)
+    }
+
     private load(document: vscode.TextDocument): void {
         const target = document.uri.toString()
         const source = document.getText()
         // Focus/tab changes do not invalidate pending preset actions for unchanged source.
-        if (this.service.target === target && this.loadedTarget === target && this.loadedSource === source) return
+        if (this.service.target === target && this.loadedTarget === target && this.loadedSource === source && this.loadedTextLimits === this.service.widenTextLimits) return
         this.loadedTarget = target
         this.loadedSource = source
+        this.loadedTextLimits = this.service.widenTextLimits
         this.service.load(target, source)
         this.revision++
         this.publish()
