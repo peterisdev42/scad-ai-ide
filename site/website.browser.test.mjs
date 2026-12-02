@@ -123,6 +123,15 @@ test('marketing website: responsive layout, every FAQ, theme, navigation and dow
     await theme.click();
     await persisted.waitForFunction(()=>document.documentElement.dataset.theme==='light');
     await persisted.close();
+    const scrolled=await context.newPage();
+    await scrolled.goto(url);
+    await scrolled.evaluate(()=>document.fonts.ready);
+    await scrolled.mouse.wheel(0,320);
+    await scrolled.waitForFunction(()=>scrollY>100);
+    const userScroll=await scrolled.evaluate(()=>scrollY);
+    await scrolled.reload();
+    await scrolled.waitForFunction(y=>Math.abs(scrollY-y)<=1,userScroll);
+    await scrolled.close();
     const download=page.waitForEvent('download');
     await page.locator('a[download="cheese.scad"]').click();
     assert.equal((await download).suggestedFilename(),'cheese.scad');
