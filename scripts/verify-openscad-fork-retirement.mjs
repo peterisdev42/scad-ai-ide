@@ -476,7 +476,7 @@ async function run() {
             GITHUB_REPOSITORY: `${owner}/${builder}`, GITHUB_REF_NAME: 'main' }
         command('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/openscad-ci', '-p', 'test_*.py'],
             { cwd: copy, env: builderEnv, name: 'builder-tests', timeout: 300_000 })
-        command('python3', ['scripts/openscad-ci/discover_upstream.py'],
+        command('python3', [join(root, 'scripts/fork-retirement/builder-discovery.py'), copy],
             { cwd: copy, env: builderEnv, name: 'builder-read-only-discovery', timeout: 300_000 })
     })
 
