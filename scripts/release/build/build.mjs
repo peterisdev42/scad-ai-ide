@@ -11,10 +11,22 @@ import { smokeTarget } from './smoke.mjs'
 import { readVsix, unpackLsp, verifyArtifactSet, verifyVsix } from './verify.mjs'
 
 const prepublishHook = 'node scripts/release/prepublish.mjs'
+const openscadPath = 'sources/openscad'
 const lspPathInTree = 'sources/openscad-LSP'
-const legacySubmodules = ['sources/openscad', lspPathInTree, 'sources/vscode-openscad-preview']
+const legacySubmodules = [openscadPath, lspPathInTree, 'sources/vscode-openscad-preview']
+const upstreamOpenScad = 'https://github.com/openscad/openscad.git'
 
-function frozenSubmodules(stage, commit) {
+function resolveFrozenSubmoduleSource(path, declaredUrl) {
+    const original = `https://github.com/peterisdev42/${path.slice('sources/'.length)}.git`
+    requireRelease(declaredUrl === original,
+        'Frozen .gitmodules differs from the supported paths and URLs', 5)
+    return {
+        declaredUrl,
+        effectiveUrl: path === openscadPath ? upstreamOpenScad : declaredUrl,
+    }
+}
+
+export function frozenSubmodules(stage, commit) {
     const tree = gitRaw(stage, ['ls-tree', '-rz', commit], 5).split('\0')
     const links = Object.fromEntries(tree.filter(entry => entry.startsWith('160000 ')).map(entry => {
         const [, sha, path] = /^160000 commit ([0-9a-f]{40})\t([\s\S]+)$/.exec(entry)
@@ -28,13 +40,16 @@ function frozenSubmodules(stage, commit) {
         'Missing or unsafe frozen .gitmodules', 5)
     const config = gitRaw(stage, ['config', '--null', '--blob', `${commit}:.gitmodules`, '--list'], 5)
         .split('\0').filter(Boolean).sort()
-    const expected = paths.flatMap(path => [
-        `submodule.${path}.path\n${path}`,
-        `submodule.${path}.url\nhttps://github.com/peterisdev42/${path.slice('sources/'.length)}.git`,
-    ]).sort()
-    requireRelease(config.length === expected.length && config.every((entry, i) => entry === expected[i]),
+    requireRelease(config.length === paths.length * 2 && new Set(config).size === config.length,
         'Frozen .gitmodules differs from the supported paths and URLs', 5)
-    return links
+    return paths.map(path => {
+        const key = `submodule.${path}`
+        const urlPrefix = `${key}.url\n`
+        requireRelease(config.includes(`${key}.path\n${path}`),
+            'Frozen .gitmodules differs from the supported paths and URLs', 5)
+        const declaredUrl = config.find(entry => entry.startsWith(urlPrefix))?.slice(urlPrefix.length)
+        return { path, commit: links[path], ...resolveFrozenSubmoduleSource(path, declaredUrl) }
+    })
 }
 
 // Only the packaging hook and its helpers are overlaid when building older commits.
@@ -77,35 +92,46 @@ export function injectVersion(stage, plan) {
 }
 
 export function initializeStage(root, stage, plan) {
-    git(stage, ['clone', '--quiet', '--no-checkout', '--shared', '--', root, '.'], 5)
+    git(stage, ['clone', '--quiet', '--no-checkout', '--no-hardlinks', '--', root, '.'], 5)
     git(stage, ['-c', 'submodule.recurse=false', 'checkout', '--quiet', '--detach', plan.sourceCommit], 5)
     requireRelease(git(stage, ['rev-parse', 'HEAD'], 5) === plan.sourceCommit, 'Staging source commit mismatch', 5)
     const identities = frozenSubmodules(stage, plan.sourceCommit)
-    for (const [relative, commit] of Object.entries(identities)) {
+    for (const { path: relative, commit, declaredUrl, effectiveUrl } of identities) {
         const source = join(root, relative)
         const destination = join(stage, relative)
         let localSource
-        let localStatus = 'local checkout unavailable'
-        try {
-            const prefix = git(source, ['rev-parse', '--show-prefix'], 5)
-            localStatus = 'local repository root differs from submodule directory'
-            // Git reports an empty prefix at its worktree root. An uninitialized submodule
-            // resolves to the parent repository and reports a nonempty prefix.
-            if (prefix === '' && realpathSync(source) === join(realpathSync(root), relative)) {
-                localStatus = 'frozen commit unavailable locally'
-                if (git(source, ['cat-file', '-t', commit], 5) === 'commit') {
-                    // Keep Git's spelling of the path when using it as a submodule URL.
-                    localSource = git(source, ['rev-parse', '--show-toplevel'], 5)
-                    localStatus = 'using local checkout'
+        let localStatus = relative === openscadPath ? 'official upstream required' : 'local checkout unavailable'
+        if (relative !== openscadPath) {
+            try {
+                const prefix = git(source, ['rev-parse', '--show-prefix'], 5)
+                localStatus = 'local repository root differs from submodule directory'
+                // Git reports an empty prefix at its worktree root. An uninitialized submodule
+                // resolves to the parent repository and reports a nonempty prefix.
+                if (prefix === '' && realpathSync(source) === join(realpathSync(root), relative)) {
+                    localStatus = 'frozen commit unavailable locally'
+                    if (git(source, ['cat-file', '-t', commit], 5) === 'commit') {
+                        // Keep Git's spelling of the path when using it as a submodule URL.
+                        localSource = git(source, ['rev-parse', '--show-toplevel'], 5)
+                        localStatus = 'using local checkout'
+                    }
                 }
+            } catch {
+                // A fresh clone can initialize from the verified network source.
             }
-        } catch {
-            // A fresh clone can initialize from the source commit's .gitmodules.
         }
+        const url = localSource ?? effectiveUrl
+        const key = `submodule.${relative}.url`
         try {
-            if (localSource) git(stage, ['config', '--local', `submodule.${relative}.url`, localSource], 5)
-            const overrides = localSource ? ['-c', 'protocol.file.allow=always'] : []
-            git(stage, [...overrides, 'submodule', 'update', '--init', '--', relative], 5)
+            git(stage, ['config', '--local', key, url], 5)
+            requireRelease(git(stage, ['config', '--get', key], 5) === url &&
+                git(stage, ['ls-remote', '--get-url', '--', url], 5) === url,
+                `Staging submodule URL overridden: ${relative}`, 5)
+            if (relative === openscadPath) {
+                console.error(`Frozen submodule ${relative} ${commit}: ${declaredUrl} -> ${effectiveUrl}`)
+            }
+            const overrides = localSource ? ['-c', 'protocol.file.allow=always'] : ['-c', 'http.followRedirects=false']
+            git(stage, [...overrides, '-c', 'submodule.recurse=false',
+                'submodule', 'update', '--init', '--checkout', '--', relative], 5)
         } catch (error) {
             if (error instanceof GitCommandError) {
                 error.message = `Cannot initialize frozen submodule ${relative}: ${error.message} (${localStatus})`
@@ -113,8 +139,11 @@ export function initializeStage(root, stage, plan) {
             throw error
         }
         requireRelease(git(destination, ['rev-parse', 'HEAD'], 5) === commit, `Staging submodule gitlink mismatch: ${relative}`, 5)
+        requireRelease(git(destination, ['config', '--local', '--get', 'remote.origin.url'], 5) === url &&
+            git(destination, ['remote', 'get-url', 'origin'], 5) === url,
+            `Staging submodule origin mismatch: ${relative}`, 5)
     }
-    return identities
+    return Object.fromEntries(identities.map(({ path, commit }) => [path, commit]))
 }
 
 async function buildTarget(root, stage, output, plan, target, options) {

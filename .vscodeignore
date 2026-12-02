@@ -52,6 +52,7 @@ site/**
 releases/**
 .release-work/**
 docs/release-system.md
+docs/openscad-fork-retirement.md
 Submodule-Cleanup-Report.md
 docs/specs/**
 **/.env

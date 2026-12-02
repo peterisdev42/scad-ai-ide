@@ -4327,6 +4327,7 @@
         "test:preview-gpu": "node --test scripts/prepared-preview-gpu.test.mjs",
         "test:preview-sync": "node --test scripts/preview-sync/engine.test.mjs",
         "test:release": "node --test scripts/release/test/*.test.mjs",
+        "verify:openscad-fork-retirement": "node scripts/verify-openscad-fork-retirement.mjs",
         "test:review": "node esbuild.js && node --import tsx --test src/test/review/*.test.ts",
         "test:review:gpu": "node --import tsx --test scripts/review-gpu.test.mjs",
         "test:review:host": "node scripts/test-review-host.mjs",
