@@ -16,6 +16,10 @@ export async function startPolicy({ scratch, root, env, report, command }) {
     const logfile = join(report, 'logs/network-proxy.jsonl')
     const home = join(scratch, 'home')
     mkdirSync(home, { mode: 0o700 })
+    const userNpm = join(home, 'user.npmrc')
+    const globalNpm = join(home, 'global.npmrc')
+    writeFileSync(userNpm, '', { flag: 'wx', mode: 0o600 })
+    writeFileSync(globalNpm, '', { flag: 'wx', mode: 0o600 })
     command('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=github.com',
         '-addext', 'subjectAltName=DNS:github.com', '-keyout', key, '-out', cert], { name: 'proxy-certificate' })
     writeFileSync(certs, Buffer.concat([readFileSync('/etc/ssl/cert.pem'), readFileSync(cert)]))
@@ -45,7 +49,7 @@ export async function startPolicy({ scratch, root, env, report, command }) {
             no_proxy: 'localhost,127.0.0.1,::1', NO_PROXY: 'localhost,127.0.0.1,::1',
             GIT_ALLOW_PROTOCOL: 'https:file', GIT_SSL_CAINFO: certs, GIT_TRACE2_EVENT: join(report, 'logs/git-trace.jsonl'),
             NODE_EXTRA_CA_CERTS: certs, SSL_CERT_FILE: certs, CARGO_HTTP_CAINFO: certs,
-            npm_config_cafile: certs, npm_config_userconfig: '/dev/null', npm_config_globalconfig: '/dev/null',
+            npm_config_cafile: certs, npm_config_userconfig: userNpm, npm_config_globalconfig: globalNpm,
             npm_config_cache: join(home, '.npm'), npm_config_fetch_retries: '1', npm_config_fetch_timeout: '60000',
         }
         const run = (program, args, options) => command(sandbox, ['-p', profile, program, ...args],

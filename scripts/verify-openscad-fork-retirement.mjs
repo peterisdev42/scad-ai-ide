@@ -18,7 +18,13 @@ const answer = {
     schemaVersion: 1, specId: 'SCAD-FORK-RETIREMENT-001', time: new Date().toISOString(),
     status: 'FORK_RETIREMENT_BLOCKED', technicalStatus: 'BLOCKED', candidate: null,
     host: { os: platform(), architecture: arch(), release: release(), tools: {} },
-    repositories: [], tests: status, blockers: [], limitations: [], backup: null,
+    repositories: [], tests: status, blockers: [],
+    limitations: [
+        'Only the macOS native release target is exercised in this run.',
+        'Repository inventory covers GitHub-visible data and the supplied local checkouts and retained release records.',
+        'GitHub platform identities and externally held references require owner confirmation.',
+    ],
+    backup: null,
     forkNetworkAttemptsDuringBuild: null, deletionPerformed: false,
 }
 const env = {
@@ -488,20 +494,36 @@ async function run() {
         await verifyBuilds({ candidate, expectedBranch, representatives, hostTarget, vscode, historyEvidence })
     }
 
-    await check('T20 T21', 'Failure paths emit BLOCKED and this entry point uses read-only remote operations', () => {
-        const output = command(process.execPath, [fileURLToPath(import.meta.url)], { name: 'invalid-arguments', allowed: [2] })
+    await check('T20 T21', 'Retirement failures emit BLOCKED and all actual remote operations are read-only', () => {
+        const mainScript = fileURLToPath(import.meta.url)
+        const output = command(process.execPath, [mainScript], { name: 'invalid-arguments', allowed: [2] })
         requireEvidence(/FORK_RETIREMENT_BLOCKED/.test(output.stderr), 'Invalid invocation did not emit BLOCKED')
         const failurePath = join(scratch, 'invalid-report')
-        const invalid = command(process.execPath, [fileURLToPath(import.meta.url), '--report-dir', failurePath],
-            { name: 'failure-report', allowed: [2] })
-        requireEvidence(/FORK_RETIREMENT_BLOCKED/.test(invalid.stderr), 'Environment failure did not emit BLOCKED')
-        const diagnostics = parseFile(join(invalid.stderr.match(/^Evidence: (.+)$/m)[1], 'acceptance.json'))
-        const backupFailure = command(process.execPath, [fileURLToPath(import.meta.url), '--workspace', workspace,
-            '--report-dir', failurePath, '--backup-dir', scratch], { name: 'temporary-backup-rejected', allowed: [2] })
-        requireEvidence(/Temporary storage cannot be the persistent backup/.test(backupFailure.stderr),
-            'Temporary backup failure did not produce the expected diagnosis')
-        requireEvidence(diagnostics.status === 'FORK_RETIREMENT_BLOCKED' && diagnostics.deletionPerformed === false,
-            'Environment failure report is invalid')
+        const base = [mainScript, '--workspace', workspace, '--report-dir', failurePath, '--vscode-executable', vscode]
+        function rejected(args, name, exit, reason, testEnv = env) {
+            const failure = command(process.execPath, args, { name, allowed: [exit], env: testEnv })
+            const location = failure.stderr.match(/^Evidence: (.+)$/m)?.[1]
+            requireEvidence(location && failure.stderr.includes(reason), `Missing failure diagnosis: ${name}`)
+            const diagnostics = parseFile(join(location, 'acceptance.json'))
+            requireEvidence(diagnostics.status === 'FORK_RETIREMENT_BLOCKED' && diagnostics.deletionPerformed === false,
+                `Invalid failure report: ${name}`)
+        }
+        rejected([...base, '--backup-dir', scratch], 'temporary-backup-rejected', 2,
+            'Temporary storage cannot be the persistent backup')
+        rejected(base, 'missing-tool-rejected', 2, 'ENOENT', { ...env, PATH: join(scratch, 'missing-tools') })
+        const noNetwork = join(scratch, 'broken-network')
+        mkdirSync(noNetwork)
+        writeFileSync(join(noNetwork, 'git'), '#!/bin/sh\nif [ "$1" = ls-remote ]; then exit 75; fi\nexec /usr/bin/git "$@"\n',
+            { mode: 0o700 })
+        rejected(base, 'network-failure-rejected', 1, 'git failed (75)', { ...env, PATH: `${noNetwork}:${env.PATH}` })
+        let unresolved
+        try {
+            verifyReferenceReport([{ category: 'UNRESOLVED' }])
+        } catch (error) {
+            unresolved = error.message
+        }
+        requireEvidence(unresolved?.startsWith('References need individual review'), 'Unclassified reference was accepted')
+        return [json('negative-test-verification.json', { unresolved, destructiveRemoteActions: [] })]
     })
 
     for (const [name, url] of Object.entries({ ...urls, upstream: official })) {
@@ -651,6 +673,7 @@ function finalize() {
             `# ${answer.status}`, '', `SPEC ${answer.specId}`, '', `Candidate ${answer.candidate ?? 'unknown'}`,
             '', '| Check | Result | Detail | Evidence |', '| --- | --- | --- | --- |', ...rows, '',
             '## Blockers', '', ...answer.blockers.map(reason => `- ${reason}`), '',
+            '## Limits', '', ...answer.limitations.map(reason => `- ${reason}`), '',
             'The owner confirmation is bound to the recorded refs, candidate and verified bundle. Repository deletion requires separate authorization.', '',
         ].join('\n'), { flag: 'wx', mode: 0o600 })
     }
