@@ -97,8 +97,18 @@ export function restrictedVSCode(scratch, executable) {
     const launcher = join(macos, 'Code')
     writeFileSync(launcher, `#!/usr/bin/env node
 const { spawnSync } = require('node:child_process')
-const args = process.env.ELECTRON_RUN_AS_NODE === '1' ? [] : ['--no-sandbox']
-const child = spawnSync(${JSON.stringify(executable)}, [...args, ...process.argv.slice(2)], { stdio: 'inherit' })
+const { closeSync, openSync, readFileSync, unlinkSync } = require('node:fs')
+const { join } = require('node:path')
+const logPath = join(__dirname, 'vscode-' + process.pid + '.log')
+const fd = openSync(logPath, 'wx', 0o600)
+const args = process.env.ELECTRON_RUN_AS_NODE === '1' ? [] : ['--no-sandbox', '--disable-gpu']
+const child = spawnSync(${JSON.stringify(executable)}, [...args, ...process.argv.slice(2)], {
+    stdio: ['ignore', fd, fd], timeout: 105000, killSignal: 'SIGKILL',
+})
+closeSync(fd)
+process.stderr.write(readFileSync(logPath))
+unlinkSync(logPath)
+if (child.error) console.error(child.error.code)
 process.exitCode = child.status ?? 1
 `, { flag: 'wx', mode: 0o700 })
     return launcher

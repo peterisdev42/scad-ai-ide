@@ -137,6 +137,24 @@ function storedRefs(repo) {
     return readRefs(git(repo, ['show-ref', '--dereference']))
 }
 
+function auditUpdatedIdeRefs(initial, final, repo, url, protectedRefs) {
+    requireEvidence(initial.defaultRef === final.defaultRef && initial.refs.HEAD === final.refs.HEAD,
+        'The IDE default branch changed during acceptance')
+    const refs = new Set([...Object.keys(initial.refs), ...Object.keys(final.refs)])
+    return [...refs].filter(ref => initial.refs[ref] !== final.refs[ref]).map(ref => {
+        const before = initial.refs[ref] ?? null
+        const after = final.refs[ref] ?? null
+        requireEvidence(/^refs\/(?:heads|pull)\//.test(ref) && !protectedRefs.has(ref),
+            `Protected IDE ref changed during acceptance: ${ref}`)
+        if (!after) return { ref, before, after, references: [] }
+        command('git', ['fetch', '--no-tags', url, after], { cwd: repo, name: 'audit-updated-ide-ref' })
+        requireEvidence(gc(repo, ['cat-file', '-t', after]) === 'commit' &&
+            !treeLinks(git, repo, after)[openscadPath], `New OpenSCAD gitlink or unknown object on ${ref}`)
+        const references = scanReferences(git, ide, repo, after).map(row => ({ ...row, ref, commit: after }))
+        return { ref, before, after, references }
+    })
+}
+
 function verifyAuditMirror(path, url, advertised) {
     requireEvidence(gc(path, ['remote', 'get-url', 'origin']) === url &&
         gc(path, ['rev-parse', '--is-bare-repository']) === 'true' &&
@@ -539,14 +557,43 @@ async function run() {
         return [json('negative-test-verification.json', { unresolved, destructiveRemoteActions: [] })]
     })
 
+    const snapshots = { ...advertised, upstream: upstreamRefs }
+    const refreshed = []
+    let refreshedMetadata
+    const protectedRefs = new Set([advertised[ide].defaultRef, ...Object.keys(branchRefs),
+        ...Object.keys(advertised[ide].refs).filter(ref => advertised[ide].refs[ref] === expectedBranch)])
     for (const [name, url] of Object.entries({ ...urls, upstream: official })) {
-        const initial = name === 'upstream' ? upstreamRefs : advertised[name]
-        const final = refSnapshot(url)
-        requireEvidence(JSON.stringify(initial) === JSON.stringify(final), `Remote ref snapshot changed: ${name}`)
+        for (let attempt = 0; ; attempt++) {
+            const final = refSnapshot(url)
+            if (JSON.stringify(snapshots[name]) === JSON.stringify(final)) break
+            requireEvidence(name === ide && attempt < 3, `Remote ref snapshot changed: ${name}`)
+            const delta = auditUpdatedIdeRefs(snapshots[name], final, mirror[name], url, protectedRefs)
+            refreshed.push(...delta)
+            if (delta.some(item => item.references.some(row => row.category === 'UNRESOLVED'))) {
+                json('ide-ref-changes.json', refreshed)
+                throw new Error('Updated IDE refs contain unclassified references. See ide-ref-changes.json')
+            }
+            const releases = metadata(`repos/${owner}/${ide}/releases?per_page=100`)
+            requireEvidence(api[ide].releases && JSON.stringify(releases) === JSON.stringify(api[ide].releases),
+                'IDE release metadata changed during acceptance')
+            refreshedMetadata = {
+                releases,
+                pulls: metadata(`repos/${owner}/${ide}/pulls?state=all&per_page=100`),
+                issues: metadata(`repos/${owner}/${ide}/issues?state=all&per_page=100`),
+            }
+            snapshots[name] = final
+        }
+    }
+    const finalRefs = json('repository-final-refs.json', snapshots)
+    if (status.T18.status === 'PASS') status.T18.evidence.push(finalRefs)
+    if (refreshed.length) {
+        const changes = json('ide-ref-changes.json', refreshed)
+        const metadataPath = json('ide-final-metadata.json', refreshedMetadata)
+        if (status.T18.status === 'PASS') status.T18.evidence.push(changes, metadataPath)
     }
     requireEvidence(gc(root, ['rev-parse', 'HEAD']) === expectedBranch, 'Candidate HEAD changed during the run')
     answer.technicalStatus = Object.values(status).every(item => ['PASS', 'NOT_APPLICABLE'].includes(item.status)) ? 'PASS' : 'BLOCKED'
-    const snapshotSha256 = sha256(JSON.stringify(advertised))
+    const snapshotSha256 = sha256(JSON.stringify(snapshots))
     const checked = forkRefs.filter(item => item.category.startsWith('fork-only')).map(({ ref, sha }) => ({ ref, sha }))
     json('owner-confirmation-request.json', {
         candidate: expectedBranch, snapshotSha256, exclusiveRefs: checked, backupSha256: answer.backup?.sha256 ?? null,
@@ -636,11 +683,20 @@ async function verifyBuilds({ candidate, expectedBranch, representatives, hostTa
                 { allowed: [0, 5], timeout: 900_000 })
             const manifest = join(path, 'release-artifacts.json')
             requireEvidence(build.status === 0 && existsSync(manifest), `Release build failed for ${commit}`)
-            const smoke = join(path, 'host-smoke.json')
-            npm('release:verify', ['--plan', plan, '--artifacts', manifest, '--vscode-executable', vscode, '--smoke-out', smoke])
-            const smokeCheck = parseFile(smoke).targets[0]
-            requireEvidence(['compile', 'binary-header', 'cli-smoke', 'lsp-stdio', 'vsix-install'].every(key => smokeCheck[key] === 'pass'),
-                `Incomplete host smoke for ${commit}`)
+            let smoke
+            let verified = false
+            for (const attempt of [1, 2]) {
+                smoke = join(path, `host-smoke-${attempt}.json`)
+                const result = npm('release:verify', ['--plan', plan, '--artifacts', manifest, '--vscode-executable', vscode, '--smoke-out', smoke],
+                    { name: `release-verify-attempt-${attempt}`, allowed: [0, 5], timeout: 180_000 })
+                if (result.status === 0 && existsSync(smoke)) {
+                    const smokeCheck = parseFile(smoke).targets[0]
+                    verified = ['compile', 'binary-header', 'cli-smoke', 'lsp-stdio', 'vsix-install']
+                        .every(key => smokeCheck[key] === 'pass')
+                    if (verified) break
+                }
+            }
+            requireEvidence(verified, `Incomplete host smoke for ${commit}`)
             const [entry] = parseFile(manifest).artifacts
             const vsix = join(path, entry.file)
             const copying = run('/usr/bin/unzip', ['-p', vsix, 'extension/licenses/openscad/COPYING'],

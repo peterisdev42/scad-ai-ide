@@ -19,3 +19,5 @@ npm run verify:openscad-fork-retirement -- \
 ## 历史 CLI Builder 工作流
 
 CLI Builder 切换官方源前的 workflow 和已关闭 PR 快照保留旧 checkout 配置。这些快照不能作为退役后的构建入口。需要重建官方历史版本时，在当前 CLI Builder 上选择对应的官方 Tag 或 Snapshot，并核对 resolver 给出的精确提交。旧归档和 Release 保留原有构建身份。
+
+验收期间如新增或更新 IDE 的非受保护分支或 PR ref，脚本会重扫改变的提交并重新获取相关元数据。默认分支、CLA 分支、候选 SHA、Tag 或其他仓库的快照变更时，保留证据并阻断本轮结论。
