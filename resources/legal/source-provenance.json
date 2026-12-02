@@ -3,6 +3,7 @@
         "name": "openscad",
         "upstream": "https://github.com/openscad/openscad",
         "repository": "https://github.com/peterisdev42/openscad",
+        "retrievalRepository": "https://github.com/openscad/openscad",
         "referenceCommit": "bcf45a22caa954ca56ca287994cb6dbc368c67b2",
         "sourcePath": "COPYING",
         "gitBlob": "627c964a841a48896bf9c779e7b051dd3cbfd2d7",

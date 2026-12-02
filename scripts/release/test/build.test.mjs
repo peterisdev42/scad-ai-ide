@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { strToU8, strFromU8 } from 'fflate'
-import { cargoBuildArgs, initializeStage } from '../build/build.mjs'
+import { cargoBuildArgs, frozenSubmodules, initializeStage } from '../build/build.mjs'
 import { migratedLegalAssets, releaseAssets } from '../build/assets.mjs'
 import { verifyVsix } from '../build/verify.mjs'
 import { attempt, git, GitCommandError, sha256, writeJson } from '../common/io.mjs'
@@ -125,12 +125,14 @@ function stagingFixture(t) {
 
 test('detached staging uses initialized local submodules and freezes the recorded gitlinks', t => {
     const { root, snapshot, relative, marker } = stagingFixture(t)
+    const [openscad, lsp, preview] = relative
     const untracked = 'untracked.txt'
     git(snapshot, ['add', '.gitmodules'])
-    git(snapshot, ['commit', '--quiet', '-m', 'freeze submodules'])
+    git(snapshot, ['rm', '--force', '--', openscad, preview])
+    git(snapshot, ['commit', '--quiet', '-m', 'freeze LSP'])
     const frozen = git(snapshot, ['rev-parse', 'HEAD'])
-    const submodule = git(join(snapshot, relative[0]), ['rev-parse', 'HEAD'])
-    for (const path of relative) {
+    const submodule = git(join(snapshot, lsp), ['rev-parse', 'HEAD'])
+    for (const path of [lsp]) {
         const checkout = join(snapshot, path)
         writeFileSync(join(checkout, marker), 'newer dependency')
         git(checkout, ['-c', 'user.name=Release Test', '-c', 'user.email=test@example.invalid',
@@ -145,12 +147,12 @@ test('detached staging uses initialized local submodules and freezes the recorde
     const stage = join(root, 'stage')
     mkdirSync(stage)
     assert.deepEqual(initializeStage(snapshot, stage, fixturePlan({ sourceCommit: frozen })),
-        Object.fromEntries(relative.map(path => [path, submodule])))
+        { [lsp]: submodule })
     assert.equal(readFileSync(join(stage, marker), 'utf8'), 'original')
     assert.equal(existsSync(join(stage, untracked)), false)
     assert.equal(readFileSync(join(snapshot, marker), 'utf8'), 'unsaved workspace changes')
     assert.notEqual(git(snapshot, ['rev-parse', 'HEAD']), frozen)
-    for (const path of relative) {
+    for (const path of [lsp]) {
         const source = join(snapshot, path)
         const destination = join(stage, path)
         assert.equal(git(stage, ['config', '--local', `submodule.${path}.url`]), git(source, ['rev-parse', '--show-toplevel']))
@@ -181,6 +183,8 @@ test('cleaned layout uses only the frozen LSP and rejects invalid frozen layouts
         [['update-index', '--force-remove', '--', lsp], /Missing frozen gitlink/],
         [['update-index', '--add', '--cacheinfo', `160000,${expected},sources/unknown`], /Unknown frozen submodule layout/],
         [['config', '-f', '.gitmodules', `submodule.${lsp}.url`, 'https://example.invalid/wrong.git'], /Frozen .gitmodules differs/],
+        [['config', '-f', '.gitmodules', '--add', `submodule.${lsp}.url`, 'https://github.com/peterisdev42/openscad-LSP.git'], /Frozen .gitmodules differs/],
+        [['config', '-f', '.gitmodules', `submodule.${lsp}.update`, 'none'], /Frozen .gitmodules differs/],
     ]
     for (const [args, error] of invalid) {
         git(snapshot, ['checkout', '--quiet', '--detach', good])
@@ -192,47 +196,49 @@ test('cleaned layout uses only the frozen LSP and rejects invalid frozen layouts
     }
 })
 
-test('staging uses the frozen origin when the local checkout is wrong and fails if the frozen commit is unavailable', t => {
+test('historical staging selects upstream even with a local OpenSCAD checkout, and rejects rewrites', t => {
     const { root, snapshot, relative, dependencyUrl } = stagingFixture(t)
+    const [openscad] = relative
+    const original = 'https://github.com/peterisdev42/openscad.git'
+    const upstream = 'https://github.com/openscad/openscad.git'
     git(snapshot, ['add', '.gitmodules'])
     git(snapshot, ['commit', '--quiet', '-m', 'freeze submodules'])
-    const lsp = relative[1]
     const frozen = git(snapshot, ['rev-parse', 'HEAD'])
-    const expected = git(snapshot, ['rev-parse', `HEAD:${lsp}`])
-    git(snapshot, ['submodule', 'deinit', '--', lsp])
-    // This fake checkout resolves to the parent repository, whose object store is not an LSP source.
-    assert.equal(git(join(snapshot, lsp), ['rev-parse', '--show-prefix']), `${lsp}/`)
-    const env = {
-        GIT_ALLOW_PROTOCOL: 'file',
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: `url.${dependencyUrl}.insteadOf`,
-        GIT_CONFIG_VALUE_0: 'https://github.com/peterisdev42/openscad-LSP.git',
-    }
-    const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
-    Object.assign(process.env, env)
-    try {
-        const stage = mkdtempSync(join(root, 'fallback-'))
-        assert.deepEqual(initializeStage(snapshot, stage, fixturePlan({ sourceCommit: frozen })),
-            Object.fromEntries(relative.map(path => [path, expected])))
-        const missing = '1'.repeat(40)
-        git(snapshot, ['update-index', '--add', '--cacheinfo', `160000,${missing},${lsp}`])
-        git(snapshot, ['commit', '--quiet', '-m', 'unavailable frozen dependency'])
+    const expected = git(snapshot, ['rev-parse', `HEAD:${openscad}`])
+    assert.deepEqual(frozenSubmodules(snapshot, frozen)[0], {
+        path: openscad, commit: expected, declaredUrl: original, effectiveUrl: upstream,
+    })
+    const previous = { ...process.env }
+    t.after(() => {
+        for (const key of ['GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) {
+            if (Object.hasOwn(previous, key)) process.env[key] = previous[key]
+            else delete process.env[key]
+        }
+    })
+    process.env.GIT_ALLOW_PROTOCOL = 'file'
+    for (const commit of [expected, '1'.repeat(40)]) {
+        git(snapshot, ['update-index', '--add', '--cacheinfo', `160000,${commit},${openscad}`])
+        git(snapshot, ['commit', '--quiet', '--allow-empty', '-m', 'freeze dependency'])
         const destination = mkdtempSync(join(root, 'unavailable-'))
         assert.throws(() => initializeStage(snapshot, destination, fixturePlan({ sourceCommit: git(snapshot, ['rev-parse', 'HEAD']) })),
             error => {
                 assert.ok(error instanceof GitCommandError)
                 assert.equal(error.code, 5)
-                assert.match(error.message, /^Cannot initialize frozen submodule sources\/openscad-LSP:/)
-                assert.ok(error.git.exitCode > 0)
-                assert.doesNotMatch(error.git.stderr, /scad-release-build-test-/)
+                assert.match(error.message, /^Cannot initialize frozen submodule sources\/openscad:/)
+                assert.match(error.git.stderr, /transport 'https' not allowed/)
                 return true
             })
-    } finally {
-        for (const [key, value] of Object.entries(previous)) {
-            if (value === undefined) delete process.env[key]
-            else process.env[key] = value
-        }
+        assert.equal(git(destination, ['config', '--local', `submodule.${openscad}.url`]), upstream)
+        assert.equal(git(destination, ['config', '-f', '.gitmodules', `submodule.${openscad}.url`]), original)
     }
+    Object.assign(process.env, {
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: `url.${dependencyUrl}.insteadOf`,
+        GIT_CONFIG_VALUE_0: upstream,
+    })
+    const stage = mkdtempSync(join(root, 'rewrite-'))
+    assert.throws(() => initializeStage(snapshot, stage, fixturePlan({ sourceCommit: frozen })),
+        /Staging submodule URL overridden: sources\/openscad/)
 })
 
 test('new packages require their original license bytes and notices while historical packages remain verifiable', async () => {
