@@ -2,6 +2,12 @@
 
 版本管理、构建和发布可以独立执行。版本管理生成 `release-plan.draft.json`，Git annotated tag 持久化冻结 Plan 和 SHA-256，Builder 交付 VSIX 与 `release-artifacts.json`，Publisher 核验原始 VSIX 并记录逐市场、逐目标状态。
 
+## 历史 OpenSCAD 构建
+
+从包含退役迁移代码的 IDE checkout 运行 `release:version:plan --offline`，以 `--commit` 固定历史 IDE 提交，然后用 `release:build --allow-unreserved` 和 `release:verify` 构建验包。历史三子模块布局的 OpenSCAD 从官方仓库下载原 gitlink。发布工具保留历史 `.gitmodules`，并在隔离 stage 本地选择有效来源。直接对历史提交执行 `git clone --recurse-submodules` 仍会读取当时的 URL。
+
+OpenSCAD 的 `repository` 记录原 checkout 仓库，`retrievalRepository` 记录同一冻结提交和 COPYING 的当前获取仓库。见 [退役验收手册](openscad-fork-retirement.md)。
+
 ## 环境
 
 - 安装 Node.js 22.15 或更新版本、npm、Git 和 Rust。运行 `npm ci` 安装锁定的 VSCE 4.1.1 和 OVSX 1.4.0。Rust 依赖来自 LSP 子模块的 `Cargo.lock`。
