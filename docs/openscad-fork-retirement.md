@@ -10,7 +10,7 @@ npm run verify:openscad-fork-retirement -- \
   --report-dir /path/to/retirement-evidence
 ```
 
-`--vscode-executable` 可指定应用里的 `Contents/MacOS/Code`。如保留了冻结发布 Plan 或发布状态，用 `--retained-plans-dir` 提供目录。验收在新的报告子目录保存 `acceptance.json`、`acceptance.md`、日志和本机 VSIX。仓库外的 `--backup-dir` 由所有者指定，脚本在新子目录写入镜像、bundle、refs 和平台元数据。
+`--vscode-executable` 可指定应用里的 `Contents/MacOS/Code`。如保留了冻结发布 Plan 或发布状态，用 `--retained-plans-dir` 提供目录。验收在新的报告子目录保存 `acceptance.json`、`acceptance.md`、日志和本机 VSIX。仓库外的 `--backup-dir` 由所有者指定，脚本在新子目录写入镜像、bundle、refs 和平台元数据。复验时可用 `--existing-backup` 指向该目录下的一份备份，脚本会重新比对实时 refs、校验 SHA-256 并从 bundle 独立恢复。
 
 验收先只读盘点 Fork，随后在受限网络中运行发布构建。构建 Git 请求经过本地代理，代理仅转发允许仓库的只读 upload-pack 请求。公共 npm 和 Cargo 注册表有独立的出站允许规则。发布命令使用离线草案，以及本机目标。报告保留故意的拒绝探针和实际构建网络记录。
 

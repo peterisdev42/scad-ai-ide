@@ -9,7 +9,7 @@ import {
     official, openscadPath, owner, readRefs, remote, requireEvidence, retainedPlans, scanReferences, sha256, treeLinks,
     verifyPriorArchive,
 } from './fork-retirement/audit.mjs'
-import { startPolicy } from './fork-retirement/restricted.mjs'
+import { restrictedVSCode, startPolicy } from './fork-retirement/restricted.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const status = Object.fromEntries(Array.from({ length: 24 }, (_, index) =>
@@ -21,6 +21,7 @@ const answer = {
     repositories: [], tests: status, blockers: [],
     limitations: [
         'Only the macOS native release target is exercised in this run.',
+        'VS Code host smoke uses --no-sandbox inside the macOS outbound-network sandbox to avoid nested Electron Seatbelt initialization.',
         'Repository inventory covers GitHub-visible data and the supplied local checkouts and retained release records.',
         'GitHub platform identities and externally held references require owner confirmation.',
     ],
@@ -41,7 +42,7 @@ let scratch
 let policy
 const logs = []
 const string = { type: 'string' }
-const options = Object.fromEntries(['workspace', 'backup-dir', 'prior-evidence-dir', 'report-dir', 'vscode-executable',
+const options = Object.fromEntries(['workspace', 'backup-dir', 'existing-backup', 'prior-evidence-dir', 'report-dir', 'vscode-executable',
     'retained-plans-dir', 'owner-confirmation', 'audit-mirrors-dir'].map(key => [key, string]))
 
 function json(name, value) {
@@ -208,6 +209,8 @@ async function run() {
         if (existsSync(join(local, '.git'))) {
             localRefs = {
                 head: gc(local, ['rev-parse', 'HEAD']),
+                origin: git(local, ['remote', 'get-url', 'origin'], [0, 2]).trim()
+                    .replace(/(https?:\/\/)[^/@]+@/, '$1'),
                 refs: git(local, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads']).trim(),
                 changes: git(local, ['status', '--porcelain']),
                 worktrees: git(local, ['worktree', 'list', '--porcelain']),
@@ -417,7 +420,8 @@ async function run() {
         requireEvidence(!/^\/(?:private\/)?(?:tmp|var\/folders)(?:\/|$)/.test(path), 'Temporary storage cannot be the persistent backup')
         requireEvidence(!apiErrors.length && api.openscad?.releases && api.openscad?.issues && api.openscad?.pulls,
             'Fork platform metadata is incomplete')
-        const requestedBackup = values['owner-confirmation'] && parseFile(values['owner-confirmation']).backupPath
+        const requestedBackup = values['existing-backup'] ??
+            (values['owner-confirmation'] && parseFile(values['owner-confirmation']).backupPath)
         const parent = requestedBackup ? realpathSync(requestedBackup)
             : join(path, `openscad-fork-${new Date().toISOString().slice(0, 10)}-${process.pid}`)
         requireEvidence(dirname(parent) === path, 'Confirmed backup must be directly inside the selected backup directory')
@@ -445,8 +449,16 @@ async function run() {
         }
         const archived = parseFile(metadataPath).api.openscad
         requireEvidence(JSON.stringify(archived) === JSON.stringify(api.openscad), 'Fork platform metadata changed since backup')
+        const restoredRefs = Object.keys(storedRefs(restored))
         answer.backup = { path: parent, mirror: mirrorPath, bundle, sha256: await fileHash(bundle),
-            metadataSha256: await fileHash(metadataPath), restoredRefCount: Object.keys(storedRefs(restored)).length }
+            metadataSha256: await fileHash(metadataPath),
+            restoredRefCount: restoredRefs.filter(ref => !ref.endsWith('^{}')).length,
+            peeledTagCount: restoredRefs.filter(ref => ref.endsWith('^{}')).length }
+        if (requestedBackup) {
+            const recorded = parseFile(join(parent, 'backup-verification.json'))
+            requireEvidence(answer.backup.sha256 === recorded.sha256 && answer.backup.metadataSha256 === recorded.metadataSha256,
+                'Existing backup checksum differs from its original manifest')
+        }
         requireEvidence(api.openscad.releases.every(item => !item.assets.length) && !api.openscad.pulls.length &&
             !api.openscad.issues.length, 'Visible Fork release assets or discussion content require independent preservation')
         const wiki = command('git', ['ls-remote', `https://github.com/${owner}/openscad.wiki.git`],
@@ -482,16 +494,17 @@ async function run() {
             GITHUB_REPOSITORY: `${owner}/${builder}`, GITHUB_REF_NAME: 'main' }
         command('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/openscad-ci', '-p', 'test_*.py'],
             { cwd: copy, env: builderEnv, name: 'builder-tests', timeout: 300_000 })
-        command('python3', [join(root, 'scripts/fork-retirement/builder-discovery.py'), copy],
+        command('python3', [join(candidate, 'scripts/fork-retirement/builder-discovery.py'), copy],
             { cwd: copy, env: builderEnv, name: 'builder-read-only-discovery', timeout: 300_000 })
     })
 
     await check('T10', 'Fork URL and alternate transports are blocked by isolated build network policy', async () => {
-        policy = await startPolicy({ scratch, root, env, report, command })
+        policy = await startPolicy({ scratch, root: candidate, env, report, command })
         return ['logs/network-proxy.jsonl', 'logs/git-trace.jsonl']
     }, 'BLOCKED')
     if (policy) {
-        await verifyBuilds({ candidate, expectedBranch, representatives, hostTarget, vscode, historyEvidence })
+        await verifyBuilds({ candidate, expectedBranch, representatives, hostTarget,
+            vscode: restrictedVSCode(scratch, vscode), historyEvidence })
     }
 
     await check('T20 T21', 'Retirement failures emit BLOCKED and all actual remote operations are read-only', () => {
@@ -563,11 +576,14 @@ async function verifyBuilds({ candidate, expectedBranch, representatives, hostTa
     const npm = (script, args, extra) => run('npm', [...(args ? ['run', '--silent', script, '--', ...args] : ['run', script])],
         { cwd: candidate, name: script.replaceAll(':', '-'), timeout: 600_000, ...extra })
 
+    await check('T16', 'Candidate installed the frozen npm lockfile in the restricted network', () => {
+        run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: candidate, name: 'npm-ci', timeout: 300_000 })
+    })
     await check('T03 T04', 'Current and historical stages initialized with their original snapshot and gitlinks', () => {
         const evidence = []
         for (const [label, commit] of [['current', expectedBranch], ...representatives.map(sha => [sha.slice(0, 12), sha])]) {
             const begin = policy.events().length
-            run(process.execPath, [join(root, 'scripts/fork-retirement/build-check.mjs'), label,
+            run(process.execPath, [join(candidate, 'scripts/fork-retirement/build-check.mjs'), label,
                 candidate, join(scratch, `stage-${label}`), commit], { name: `stage-${label}` })
             const proof = parseFile(join(scratch, `${label}.stage.json`))
             if (Object.hasOwn(proof.identities, openscadPath)) {
@@ -589,19 +605,20 @@ async function verifyBuilds({ candidate, expectedBranch, representatives, hostTa
         run('git', ['clone', '--no-local', '--no-checkout', candidate, fixture], { name: 'negative-clone' })
         run('git', ['checkout', '--detach', historical], { cwd: fixture, name: 'negative-checkout' })
         const begin = policy.events().length
-        run(process.execPath, [join(root, 'scripts/fork-retirement/build-check.mjs'), 'missing',
+        run(process.execPath, [join(candidate, 'scripts/fork-retirement/build-check.mjs'), 'missing',
             fixture, join(scratch, 'stage-missing'), historical], { name: 'missing-upstream-commit', timeout: 180_000 })
         requireEvidence(policy.events().slice(begin).some(event =>
             event.event === 'git-read' && event.repository === 'openscad/openscad'),
         'Missing-object check did not reach upstream')
     })
-    await check('T16', 'IDE npm install, package, tests and frozen LSP compilation and tests passed', () => {
+    if (status.T16.status === 'PASS') await check('T16', 'IDE npm install, package, tests and frozen LSP compilation and tests passed', () => {
+        const installEvidence = status.T16.evidence
         run('git', ['submodule', 'update', '--init', '--', lspPath], { cwd: candidate, name: 'current-LSP' })
-        run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: candidate, name: 'npm-ci', timeout: 300_000 })
         npm('package')
         npm('test')
         npm('build:lsp')
         run('cargo', ['test', '--locked'], { cwd: join(candidate, lspPath), name: 'lsp-tests', timeout: 600_000 })
+        return installEvidence
     })
     await check('T06 T07', 'Release unit tests verified strict frozen path and URL policies', () => { npm('test:release') })
 

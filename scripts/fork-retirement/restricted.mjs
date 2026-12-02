@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { closeSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { remote, requireEvidence } from './audit.mjs'
 
@@ -86,4 +86,20 @@ export async function startPolicy({ scratch, root, env, report, command }) {
         child.kill()
         throw error
     }
+}
+
+// Electron cannot initialize its own Seatbelt profile inside sandbox-exec.
+export function restrictedVSCode(scratch, executable) {
+    const contents = join(scratch, 'code', 'Contents')
+    const macos = join(contents, 'MacOS')
+    mkdirSync(macos, { recursive: true, mode: 0o700 })
+    symlinkSync(resolve(dirname(executable), '../Resources'), join(contents, 'Resources'), 'dir')
+    const launcher = join(macos, 'Code')
+    writeFileSync(launcher, `#!/usr/bin/env node
+const { spawnSync } = require('node:child_process')
+const args = process.env.ELECTRON_RUN_AS_NODE === '1' ? [] : ['--no-sandbox']
+const child = spawnSync(${JSON.stringify(executable)}, [...args, ...process.argv.slice(2)], { stdio: 'inherit' })
+process.exitCode = child.status ?? 1
+`, { flag: 'wx', mode: 0o700 })
+    return launcher
 }
