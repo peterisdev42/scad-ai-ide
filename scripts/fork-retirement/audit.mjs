@@ -79,8 +79,9 @@ function classify(repo, path, value, legacy, dynamic) {
             || path === 'docs/openscad-fork-retirement.md') return 'HISTORICAL_TEXT'
     }
     if (legacy && path === '.gitmodules') return 'LEGACY_NETWORK'
-    if (legacy && repo === builder && path === '.github/workflows/openscad-cli.yml'
-        && value.includes('${source_repo:-peterisdev42/openscad}')) return 'LEGACY_NETWORK'
+    if (legacy && repo === builder && path === '.github/workflows/openscad-cli.yml' &&
+        (value.includes('${source_repo:-peterisdev42/openscad}') ||
+            /^\s*repository:\s*peterisdev42\/openscad\s*$/.test(value))) return 'LEGACY_NETWORK'
     return 'UNRESOLVED'
 }
 
@@ -95,7 +96,7 @@ export function scanReferences(git, repo, cwd, ref, { legacy = false } = {}) {
         const category = classify(repo, path, value, legacy, dynamic)
         rows.push({ repo, ref, path, line: Number(line), value: value.slice(0, 4096), category,
             network: category === 'UNRESOLVED' ? null : ['LEGACY_NETWORK', 'AUDIT_ONLY'].includes(category),
-            validation: category === 'LEGACY_NETWORK' ? (repo === ide ? 'T04, T22' : 'T02, T17')
+            validation: category === 'LEGACY_NETWORK' ? (repo === ide ? 'T04, T22' : 'T02, T17, documented historical workflow restriction')
                 : category === 'UNRESOLVED' ? 'T18 requires individual review' : 'T18 source inspection' })
     }
     // With -z Git delimits paths and line numbers with NUL, and matching lines with LF.

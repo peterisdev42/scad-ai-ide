@@ -36,7 +36,7 @@ let policy
 const logs = []
 const string = { type: 'string' }
 const options = Object.fromEntries(['workspace', 'backup-dir', 'prior-evidence-dir', 'report-dir', 'vscode-executable',
-    'retained-plans-dir', 'owner-confirmation'].map(key => [key, string]))
+    'retained-plans-dir', 'owner-confirmation', 'audit-mirrors-dir'].map(key => [key, string]))
 
 function json(name, value) {
     writeFileSync(join(report, name), JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
@@ -119,7 +119,8 @@ function verifyReferenceReport(rows) {
 }
 
 function refSnapshot(name) {
-    const raw = git(root, ['ls-remote', '--symref', name])
+    const scope = name === official ? ['HEAD', 'refs/heads/*', 'refs/tags/*'] : []
+    const raw = git(root, ['ls-remote', '--symref', name, ...scope])
     const refs = readRefs(raw)
     requireEvidence(refs.HEAD, `Missing HEAD in ref snapshot for ${name}`)
     return { refs, defaultRef: /^ref: (refs\/heads\/[^\s]+)\s+HEAD$/m.exec(raw)?.[1] }
@@ -127,6 +128,16 @@ function refSnapshot(name) {
 
 function storedRefs(repo) {
     return readRefs(git(repo, ['show-ref', '--dereference']))
+}
+
+function verifyAuditMirror(path, url, advertised) {
+    requireEvidence(gc(path, ['remote', 'get-url', 'origin']) === url &&
+        gc(path, ['rev-parse', '--is-bare-repository']) === 'true' &&
+        gc(path, ['rev-parse', '--is-shallow-repository']) === 'false' &&
+        !existsSync(join(path, 'objects/info/alternates')), `Invalid independent audit mirror for ${url}`)
+    const refs = storedRefs(path)
+    compareRefs(advertised.refs, url === official ? Object.fromEntries(Object.entries(refs)
+        .filter(([ref]) => /^refs\/(?:heads|tags)\//.test(ref))) : refs)
 }
 
 async function run() {
@@ -140,8 +151,11 @@ async function run() {
     console.error(`Evidence: ${report}`)
     code = 2
     requireEvidence(platform() === 'darwin' && ['arm64', 'x64'].includes(arch()), 'A supported macOS host is required')
+    const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number)
+    requireEvidence(nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 15), 'Node.js 22.15 or newer is required')
     requireEvidence(values.workspace, '--workspace is required')
     const workspace = realpathSync(values.workspace)
+    const auditMirrors = values['audit-mirrors-dir'] && realpathSync(values['audit-mirrors-dir'])
     if (values['backup-dir']) {
         const path = outsideRepository(values['backup-dir'])
         requireEvidence(!/^\/(?:private\/)?(?:tmp|var\/folders)(?:\/|$)/.test(path),
@@ -153,10 +167,13 @@ async function run() {
     for (const [program, args] of [
         ['node', ['--version']], ['npm', ['--version']], ['git', ['--version']], ['cargo', ['--version']],
         ['rustc', ['--version']], ['python3', ['--version']], ['openssl', ['version']], ['gh', ['--version']],
-        [vscode, ['--version']],
     ]) {
-        answer.host.tools[program === vscode ? 'vscode' : program] = command(program, args, { name: 'tool-version' }).stdout.trim()
+        answer.host.tools[program] = command(program, args, { name: 'tool-version' }).stdout.trim()
     }
+    const vscodeCli = resolve(dirname(vscode), '../Resources/app/out/cli.js')
+    answer.host.tools.vscode = command(vscode, [vscodeCli, '--version'],
+        { name: 'vscode-version', env: { ...env, ELECTRON_RUN_AS_NODE: '1' } }).stdout.trim()
+    requireEvidence(answer.host.tools.vscode, 'Unable to verify VS Code CLI version')
     const hostTarget = `darwin-${arch()}`
     const expectedBranch = gc(root, ['rev-parse', 'HEAD'])
     answer.candidate = expectedBranch
@@ -171,8 +188,11 @@ async function run() {
     for (const [name, expected] of Object.entries(baseline)) {
         const url = urls[name] = remote(name)
         advertised[name] = refSnapshot(url)
+        const source = auditMirrors && join(auditMirrors, `${name}.git`)
         const path = mirror[name] = join(scratch, `${name}.git`)
-        command('git', ['clone', '--mirror', url, path], { name: `clone-${name}`, timeout: 300_000 })
+        if (source) verifyAuditMirror(source, url, advertised[name])
+        command('git', ['clone', '--mirror', ...(source ? ['--no-local'] : []), source || url, path],
+            { name: `clone-${name}`, timeout: 300_000 })
         compareRefs(advertised[name].refs, storedRefs(path))
         requireEvidence(advertised[name].refs[advertised[name].defaultRef] === gc(path, ['rev-parse', 'HEAD']),
             `Default branch changed for ${name}`)
@@ -184,6 +204,7 @@ async function run() {
                 head: gc(local, ['rev-parse', 'HEAD']),
                 refs: git(local, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads']).trim(),
                 changes: git(local, ['status', '--porcelain']),
+                worktrees: git(local, ['worktree', 'list', '--porcelain']),
             }
         }
         let changes = null
@@ -191,7 +212,8 @@ async function run() {
             requireEvidence(gc(path, ['cat-file', '-t', expected]) === 'commit', `Unavailable SPEC baseline for ${name}`)
             changes = { diff: git(path, ['diff', '--stat', expected, head]), history: git(path, ['log', '--oneline', `${expected}..${head}`]) }
         }
-        answer.repositories.push({ name, url, expected, head, changes, local: localRefs, ...advertised[name] })
+        answer.repositories.push({ name, url, expected, head, changes, local: localRefs,
+            freshMirrorSource: source ?? url, ...advertised[name] })
     }
     const apiErrors = []
     await check('T18', 'Tracked references were classified and remote metadata inventoried', async () => {
@@ -220,18 +242,29 @@ async function run() {
     git(candidate, ['remote', 'set-url', 'origin', remote(ide)])
     git(candidate, ['fetch', '--no-tags', mirror[ide], 'refs/heads/codex/cla-security-privacy'])
     const upstreamRefs = refSnapshot(official)
-    const upstream = join(scratch, 'upstream.git')
-    command('git', ['clone', '--mirror', '--filter=blob:none', official, upstream], { name: 'clone-upstream', timeout: 300_000 })
-    compareRefs(upstreamRefs.refs, storedRefs(upstream))
-    const expectedHistory = [{ repo: ide, commit: historical }, ...retainedPlans(values['retained-plans-dir'], git, candidate)
-        .map(item => ({ repo: ide, ...item }))]
+    const upstreamSource = auditMirrors && join(auditMirrors, 'upstream.git')
+    const upstream = upstreamSource || join(scratch, 'upstream.git')
+    if (!upstreamSource) {
+        command('git', ['clone', '--mirror', '--filter=blob:none', official, upstream],
+            { name: 'clone-upstream', timeout: 300_000 })
+    }
+    verifyAuditMirror(upstream, official, upstreamRefs)
+    const retainedDirectories = [values['retained-plans-dir'], values['prior-evidence-dir'] &&
+        join(values['prior-evidence-dir'], 'evidence')].filter(Boolean)
+    const expectedHistory = [{ repo: ide, commit: historical }, ...retainedDirectories.flatMap(directory =>
+        retainedPlans(directory, git, candidate).map(item => ({ repo: ide, directory, ...item })))]
     const refsToScan = {}
     for (const [name, repo] of Object.entries(mirror)) {
         refsToScan[name] = Object.keys(advertised[name].refs)
             .filter(ref => /^refs\/(?:heads|tags|pull)\//.test(ref) && !ref.endsWith('^{}'))
-        for (const ref of refsToScan[name].filter(ref => ref.startsWith('refs/tags/'))) {
-            if (name !== ide) continue
-            expectedHistory.push({ repo: ide, ref, commit: gc(repo, ['rev-parse', `${ref}^{commit}`]) })
+        if (name === ide) for (const ref of refsToScan[name]) {
+            if (!/^refs\/(?:heads|tags)\//.test(ref)) continue
+            const commit = gc(repo, ['rev-parse', `${ref}^{commit}`])
+            const links = treeLinks(git, repo, commit)
+            if (ref.startsWith('refs/tags/') || Object.hasOwn(links, openscadPath)) {
+                git(candidate, ['fetch', '--no-tags', repo, commit])
+                expectedHistory.push({ repo: ide, ref, commit })
+            }
         }
         for (const item of api[name]?.releases ?? []) {
             requireEvidence(item.tag_name && advertised[name].refs[`refs/tags/${item.tag_name}`],
@@ -248,8 +281,17 @@ async function run() {
             if (links[openscadPath]) gitlinks.push({ repo: name, commit, links })
         }
     }
-    const representatives = [...new Set(expectedHistory.map(item => item.commit))]
-    const historyEvidence = json('historical-build-targets.json', { candidate: expectedBranch, expectedHistory, gitlinks, representatives })
+    const layouts = new Map()
+    const layoutIdentity = commit => JSON.stringify(treeLinks(git, candidate, commit))
+    const candidateLayout = layoutIdentity(expectedBranch)
+    for (const { commit } of expectedHistory) {
+        const layout = layoutIdentity(commit)
+        if (layout !== candidateLayout && !layouts.has(layout)) layouts.set(layout, commit)
+    }
+    const representatives = [...layouts.values()]
+    requireEvidence(representatives.includes(historical), 'Required historical layout representative is missing')
+    const historyEvidence = json('historical-build-targets.json', { candidate: expectedBranch, candidateLayout: JSON.parse(candidateLayout),
+        expectedHistory, gitlinks, representatives })
     const inventoryPassed = status.T18.status === 'PASS'
     await check('T18', 'Seven repository snapshots, candidate, retained plans and historical sources scanned', () => {
         const rows = [
@@ -305,12 +347,14 @@ async function run() {
     await check('T14', 'Historical OpenSCAD pins are reachable from official refs', () => {
         const commits = [...new Set([copyingCommit, ...gitlinks.map(item => item.links[openscadPath])])]
         const evidence = commits.map(commit => {
-            const objectType = command('git', ['cat-file', '-t', commit], { cwd: upstream, allowed: [0, 128], quiet: true }).stdout.trim()
+            const objectType = command('git', ['cat-file', '-t', commit], { cwd: upstream,
+                env: { ...env, GIT_NO_LAZY_FETCH: '1' }, allowed: [0, 128], quiet: true }).stdout.trim()
             const refs = objectType === 'commit' ? git(upstream, ['for-each-ref', '--contains', commit, '--format=%(refname)',
                 'refs/heads', 'refs/tags']).trim().split('\n').filter(Boolean) : []
             return { commit, objectType: objectType || null, refs }
         })
-        const path = json('upstream-reachability.json', evidence)
+        const nestedGitmodules = blob(upstream, `${copyingCommit}:.gitmodules`).toString()
+        const path = json('upstream-reachability.json', { commits: evidence, nestedGitmodules, nestedCheckout: false })
         requireEvidence(evidence.every(item => item.objectType === 'commit' && item.refs.length), `Missing official gitlink. See ${path}`)
         return [path]
     })
@@ -351,7 +395,8 @@ async function run() {
         const peeled = advertised.openscad.refs[`${ref}^{}`] ?? sha
         const matchingTag = Object.entries(upstreamRefs.refs).some(([name, object]) => name.startsWith('refs/tags/') &&
             !name.endsWith('^{}') && object === sha)
-        const available = command('git', ['cat-file', '-t', peeled], { cwd: upstream, allowed: [0, 128], quiet: true }).stdout.trim()
+        const available = command('git', ['cat-file', '-t', peeled], { cwd: upstream,
+            env: { ...env, GIT_NO_LAZY_FETCH: '1' }, allowed: [0, 128], quiet: true }).stdout.trim()
         const reachable = available === 'commit' && Boolean(gc(upstream, ['for-each-ref', '--contains', peeled,
             '--count=1', '--format=%(refname)', 'refs/heads', 'refs/tags']))
         return { ref, sha, peeled, category: same ? 'same-ref' : matchingTag ? 'upstream-other-ref'
@@ -366,16 +411,21 @@ async function run() {
         requireEvidence(!/^\/(?:private\/)?(?:tmp|var\/folders)(?:\/|$)/.test(path), 'Temporary storage cannot be the persistent backup')
         requireEvidence(!apiErrors.length && api.openscad?.releases && api.openscad?.issues && api.openscad?.pulls,
             'Fork platform metadata is incomplete')
-        const parent = join(path, `openscad-fork-${new Date().toISOString().slice(0, 10)}-${process.pid}`)
-        mkdirSync(path, { recursive: true, mode: 0o700 })
-        mkdirSync(parent, { mode: 0o700 })
+        const requestedBackup = values['owner-confirmation'] && parseFile(values['owner-confirmation']).backupPath
+        const parent = requestedBackup ? realpathSync(requestedBackup)
+            : join(path, `openscad-fork-${new Date().toISOString().slice(0, 10)}-${process.pid}`)
+        requireEvidence(dirname(parent) === path, 'Confirmed backup must be directly inside the selected backup directory')
         const mirrorPath = join(parent, 'openscad-fork.git')
         const bundle = join(parent, 'openscad-fork.bundle')
         const restored = join(scratch, 'restore.git')
-        command('git', ['clone', '--mirror', '--no-local', fork, mirrorPath], { name: 'backup-mirror' })
-        git(mirrorPath, ['remote', 'set-url', 'origin', remote('openscad')])
+        if (!requestedBackup) {
+            mkdirSync(path, { recursive: true, mode: 0o700 })
+            mkdirSync(parent, { mode: 0o700 })
+            command('git', ['clone', '--mirror', '--no-local', fork, mirrorPath], { name: 'backup-mirror' })
+            git(mirrorPath, ['remote', 'set-url', 'origin', remote('openscad')])
+            command('git', ['bundle', 'create', bundle, '--all'], { cwd: mirrorPath, name: 'backup-bundle' })
+        }
         command('git', ['fsck', '--full'], { cwd: mirrorPath, name: 'backup-fsck' })
-        command('git', ['bundle', 'create', bundle, '--all'], { cwd: mirrorPath, name: 'backup-bundle' })
         command('git', ['init', '--bare', restored], { name: 'restore-init' })
         command('git', ['bundle', 'verify', bundle], { cwd: restored, name: 'backup-verify' })
         command('git', ['fetch', '--no-tags', bundle, '+refs/*:refs/*'], { cwd: restored, name: 'restore-bundle' })
@@ -383,18 +433,34 @@ async function run() {
         compareRefs(advertised.openscad.refs, storedRefs(restored))
         compareRefs(advertised.openscad.refs, storedRefs(mirrorPath))
         const metadataPath = join(parent, 'github-inventory.json')
-        copyFileSync(join(report, 'github-inventory.json'), metadataPath)
-        copyFileSync(join(report, 'fork-refs.json'), join(parent, 'fork-refs.json'))
+        if (!requestedBackup) {
+            copyFileSync(join(report, 'github-inventory.json'), metadataPath)
+            copyFileSync(join(report, 'fork-refs.json'), join(parent, 'fork-refs.json'))
+        }
+        const archived = parseFile(metadataPath).api.openscad
+        requireEvidence(JSON.stringify(archived) === JSON.stringify(api.openscad), 'Fork platform metadata changed since backup')
         answer.backup = { path: parent, mirror: mirrorPath, bundle, sha256: await fileHash(bundle),
             metadataSha256: await fileHash(metadataPath), restoredRefCount: Object.keys(storedRefs(restored)).length }
         requireEvidence(api.openscad.releases.every(item => !item.assets.length) && !api.openscad.pulls.length &&
             !api.openscad.issues.length, 'Visible Fork release assets or discussion content require independent preservation')
         const wiki = command('git', ['ls-remote', `https://github.com/${owner}/openscad.wiki.git`],
             { allowed: [0, 128], name: 'fork-wiki' })
-        requireEvidence(wiki.status === 128 && /not found|does not exist/i.test(wiki.stderr), 'Wiki contents or availability require review')
+        const web = command('/usr/bin/curl', ['--fail', '--silent', '--show-error', '--max-time', '30',
+            '--output', '/dev/null', '--write-out', '%{http_code} %{redirect_url}',
+            `https://github.com/${owner}/openscad/wiki`], { name: 'fork-wiki-web' })
+        requireEvidence(wiki.status === 128 &&
+            web.stdout.trim() === `302 https://github.com/${owner}/openscad`,
+            'Wiki contents or availability require review')
         const lfsPointers = git(fork, ['log', '--all', '--format=%H', '-G', 'version https://git-lfs.github.com/spec/v1', '--']).trim()
         requireEvidence(!lfsPointers, 'Fork LFS object preservation requires review')
-        return [json('backup-verification.json', { ...answer.backup, wiki: 'unavailable', lfsPointers: [] }), 'fork-refs.json']
+        const verified = { ...answer.backup, wiki: 'Git endpoint unavailable and GitHub Wiki page redirects to repository', lfsPointers: [] }
+        if (!requestedBackup) {
+            writeFileSync(join(parent, 'backup-verification.json'), JSON.stringify(verified, null, 2) + '\n',
+                { flag: 'wx', mode: 0o600 })
+            writeFileSync(join(parent, 'SHA256SUMS'), `${answer.backup.sha256}  openscad-fork.bundle\n${answer.backup.metadataSha256}  github-inventory.json\n`,
+                { flag: 'wx', mode: 0o600 })
+        }
+        return [json('backup-verification.json', verified), 'fork-refs.json']
     }, 'BLOCKED')
 
     await check('T17', 'CLI Builder selected the pinned official source and completed read-only discovery', () => {
@@ -430,6 +496,10 @@ async function run() {
             { name: 'failure-report', allowed: [2] })
         requireEvidence(/FORK_RETIREMENT_BLOCKED/.test(invalid.stderr), 'Environment failure did not emit BLOCKED')
         const diagnostics = parseFile(join(invalid.stderr.match(/^Evidence: (.+)$/m)[1], 'acceptance.json'))
+        const backupFailure = command(process.execPath, [fileURLToPath(import.meta.url), '--workspace', workspace,
+            '--report-dir', failurePath, '--backup-dir', scratch], { name: 'temporary-backup-rejected', allowed: [2] })
+        requireEvidence(/Temporary storage cannot be the persistent backup/.test(backupFailure.stderr),
+            'Temporary backup failure did not produce the expected diagnosis')
         requireEvidence(diagnostics.status === 'FORK_RETIREMENT_BLOCKED' && diagnostics.deletionPerformed === false,
             'Environment failure report is invalid')
     })
@@ -445,6 +515,7 @@ async function run() {
     const checked = forkRefs.filter(item => item.category.startsWith('fork-only')).map(({ ref, sha }) => ({ ref, sha }))
     json('owner-confirmation-request.json', {
         candidate: expectedBranch, snapshotSha256, exclusiveRefs: checked, backupSha256: answer.backup?.sha256 ?? null,
+        backupPath: answer.backup?.path ?? null,
         localUnpushedAndRetainedPlansReviewed: false, externalConsumersReviewed: false,
         exclusiveAssetsResolved: false, backupLocationAndRecoveryConfirmed: false,
     })
@@ -454,6 +525,7 @@ async function run() {
         const confirmation = parseFile(values['owner-confirmation'])
         if (confirmation.candidate !== expectedBranch || confirmation.snapshotSha256 !== snapshotSha256 ||
             !answer.backup?.sha256 || confirmation.backupSha256 !== answer.backup.sha256 ||
+            confirmation.backupPath !== answer.backup.path ||
             JSON.stringify(confirmation.exclusiveRefs) !== JSON.stringify(checked) ||
             ['localUnpushedAndRetainedPlansReviewed', 'externalConsumersReviewed', 'exclusiveAssetsResolved',
                 'backupLocationAndRecoveryConfirmed'].some(key => confirmation[key] !== true)) {
@@ -554,7 +626,7 @@ async function verifyBuilds({ candidate, expectedBranch, representatives, hostTa
         answer.forkNetworkAttemptsDuringBuild = normal.filter(event => event.event === 'fork-denied').length
         const evidence = json('network-audit.json', { negativeControls: policy.negatives, actual: normal,
             forkNetworkAttemptsDuringBuild: answer.forkNetworkAttemptsDuringBuild, complete })
-        requireEvidence(complete, 'Network audit reported denied/unverified traffic or required builds are incomplete')
+        requireEvidence(complete, `Network audit reported denied/unverified traffic or required builds are incomplete. See ${evidence}`)
         return [evidence, 'logs/network-proxy.jsonl', 'logs/git-trace.jsonl']
     }, 'BLOCKED')
 }

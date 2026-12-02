@@ -100,22 +100,24 @@ export function initializeStage(root, stage, plan) {
         const source = join(root, relative)
         const destination = join(stage, relative)
         let localSource
-        let localStatus = 'local checkout unavailable'
-        if (relative !== openscadPath) try {
-            const prefix = git(source, ['rev-parse', '--show-prefix'], 5)
-            localStatus = 'local repository root differs from submodule directory'
-            // Git reports an empty prefix at its worktree root. An uninitialized submodule
-            // resolves to the parent repository and reports a nonempty prefix.
-            if (prefix === '' && realpathSync(source) === join(realpathSync(root), relative)) {
-                localStatus = 'frozen commit unavailable locally'
-                if (git(source, ['cat-file', '-t', commit], 5) === 'commit') {
-                    // Keep Git's spelling of the path when using it as a submodule URL.
-                    localSource = git(source, ['rev-parse', '--show-toplevel'], 5)
-                    localStatus = 'using local checkout'
+        let localStatus = relative === openscadPath ? 'official upstream required' : 'local checkout unavailable'
+        if (relative !== openscadPath) {
+            try {
+                const prefix = git(source, ['rev-parse', '--show-prefix'], 5)
+                localStatus = 'local repository root differs from submodule directory'
+                // Git reports an empty prefix at its worktree root. An uninitialized submodule
+                // resolves to the parent repository and reports a nonempty prefix.
+                if (prefix === '' && realpathSync(source) === join(realpathSync(root), relative)) {
+                    localStatus = 'frozen commit unavailable locally'
+                    if (git(source, ['cat-file', '-t', commit], 5) === 'commit') {
+                        // Keep Git's spelling of the path when using it as a submodule URL.
+                        localSource = git(source, ['rev-parse', '--show-toplevel'], 5)
+                        localStatus = 'using local checkout'
+                    }
                 }
+            } catch {
+                // A fresh clone can initialize from the verified network source.
             }
-        } catch {
-            // A fresh clone can initialize from the verified network source.
         }
         const url = localSource ?? effectiveUrl
         const key = `submodule.${relative}.url`
