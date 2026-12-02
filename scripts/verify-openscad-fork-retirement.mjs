@@ -660,11 +660,14 @@ async function verifyBuilds({ candidate, expectedBranch, representatives, hostTa
     }, 'BLOCKED')
     await check('T11', 'Build-time network audit shows no attempt to access the target Fork', () => {
         const normal = policy.events().slice(policy.negatives.length)
-        const unexpected = normal.filter(event => /denied$|error$/.test(event.event))
+        // VS Code probes its built-in asset CDN during activation. Keep the probe blocked.
+        const vscodeCdn = event => event.event === 'connect-denied' && event.host === 'main.vscode-cdn.net'
+        const expectedDenials = normal.filter(vscodeCdn)
+        const unexpected = normal.filter(event => /denied$|error$/.test(event.event) && !vscodeCdn(event))
         const complete = !unexpected.length && [status.T03, status.T04, status.T15, status.T22].every(item => item.status === 'PASS')
         answer.forkNetworkAttemptsDuringBuild = normal.filter(event => event.event === 'fork-denied').length
-        const evidence = json('network-audit.json', { negativeControls: policy.negatives, actual: normal,
-            forkNetworkAttemptsDuringBuild: answer.forkNetworkAttemptsDuringBuild, complete })
+        const evidence = json('network-audit.json', { negativeControls: policy.negatives, actual: normal, expectedDenials,
+            unexpected, forkNetworkAttemptsDuringBuild: answer.forkNetworkAttemptsDuringBuild, complete })
         requireEvidence(complete, `Network audit reported denied/unverified traffic or required builds are incomplete. See ${evidence}`)
         return [evidence, 'logs/network-proxy.jsonl', 'logs/git-trace.jsonl']
     }, 'BLOCKED')
