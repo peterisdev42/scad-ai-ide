@@ -1,49 +1,51 @@
 {
-    "tag": "openscad-2026.11-RC1",
-    "releaseId": 457839092,
-    "upstreamCommit": "2127234b37d77786a7b5b49b4493b37606c96cd5",
+    "tag": "openscad-2026.11.30",
+    "releaseId": 464265027,
+    "upstreamCommit": "edbc49b3e4ada43b4cb7762b43e233d30cf870c2",
     "targets": {
         "darwin-arm64": {
-            "id": 790743444,
+            "id": 815695881,
             "name": "openscad-cli-macos-arm64.tar.gz",
-            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11-RC1/openscad-cli-macos-arm64.tar.gz",
-            "archiveSha256": "cd6a55d0fbf93c721359bb007076510f521a60a5b58adef26b8adf9bb7b56386",
+            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11.30/openscad-cli-macos-arm64.tar.gz",
+            "archiveSha256": "c39df874d2518eb095c19eebd4952d4e09daaad32d3961ef890e62548a89b19b",
             "executable": "bin/openscad",
             "binary": "OpenSCAD.app/Contents/MacOS/OpenSCAD",
-            "binarySha256": "edad471767d095fad5b4d999142d6353feca64104149361878352581f4a52129",
+            "binarySha256": "373537e899c3b057305a817f79fb6bc6273002c7ebbb33ce5faceabb4f618047",
             "abi": "Mach-O arm64",
-            "observedVersion": "OpenSCAD version 2026.11-RC1"
+            "observedVersion": "OpenSCAD version 2026.11.30"
         },
         "darwin-x64": {
-            "id": 790743445,
+            "id": 815695882,
             "name": "openscad-cli-macos-x86_64.tar.gz",
-            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11-RC1/openscad-cli-macos-x86_64.tar.gz",
-            "archiveSha256": "ec4ff2aa75d80578da09b6ba01e96696a85e171d5805ff2f3fba4b4f5f891bd1",
+            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11.30/openscad-cli-macos-x86_64.tar.gz",
+            "archiveSha256": "2901afa5e71baf6b884b0c44852cb4598d7422a95b09ea33bdc7e085d48ef644",
             "executable": "bin/openscad",
             "binary": "OpenSCAD.app/Contents/MacOS/OpenSCAD",
-            "binarySha256": "ad8a9116d66d01d07af4922624b3fbdf08a9a099096db3732186488c071e4afb",
+            "binarySha256": "bb56e77e6f784af8763c1ffe216bc2fc7e1bd8af5e52c0ab404f60bb0b8bafa6",
             "abi": "Mach-O x86_64",
-            "observedVersion": "OpenSCAD version 2026.11-RC1"
+            "observedVersion": "OpenSCAD version 2026.11.30"
         },
         "linux-x64": {
-            "id": 790743504,
+            "id": 815695910,
             "name": "openscad-cli-linux-x86_64.tar.gz",
-            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11-RC1/openscad-cli-linux-x86_64.tar.gz",
-            "archiveSha256": "5e9baa0af4f050e826cd7d135ac9ca4de75d405912f0ae973549e0cd28275172",
+            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11.30/openscad-cli-linux-x86_64.tar.gz",
+            "archiveSha256": "bd61f01ec965e256848e994ee73f981937e9807ebdabeca9d89cd62416c913c5",
             "executable": "bin/openscad",
             "binary": "bin/openscad-bin",
-            "binarySha256": "0433a9249e03936652b85ef43b43737057cecf47ce51f7b23769e0cc315e67a1",
-            "abi": "ELF x86_64, glibc 2.35"
+            "binarySha256": "c470ecdbd6cc79ea4791413377ab1d09026dd80b160d68eb448edc676a62697d",
+            "abi": "ELF x86_64, glibc 2.35",
+            "observedVersion": "OpenSCAD version 2026.11.30"
         },
         "win32-x64": {
-            "id": 790743453,
+            "id": 815695884,
             "name": "openscad-cli-windows-x86_64.zip",
-            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11-RC1/openscad-cli-windows-x86_64.zip",
-            "archiveSha256": "9e799650529854454162ebce3993406bf269b3a0eb08e145d3b23365810cd0e5",
+            "url": "https://github.com/peterisdev42/openscad-cli-builder/releases/download/openscad-2026.11.30/openscad-cli-windows-x86_64.zip",
+            "archiveSha256": "1e238bb2dee6cbb01a2a01e01558da5c4ee07c1720da297318ad54e25968f7f6",
             "executable": "bin/openscad.exe",
             "binary": "bin/openscad.exe",
-            "binarySha256": "2ad46724c2f0cba30d8381d8a0720ef75d5316c4e9d860d5d71e79b38298e597",
-            "abi": "PE32+ x86-64, MSVC 14.44.35112"
+            "binarySha256": "e777d371edda60c2b8115c2445600b01f38ab9718836e8414fd75374696e64bd",
+            "abi": "PE32+ x86-64, MSVC 14.44.35112",
+            "observedVersion": "OpenSCAD version 2026.11.30"
         }
     }
 }
