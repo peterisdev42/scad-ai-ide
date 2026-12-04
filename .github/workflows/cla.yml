@@ -26,7 +26,6 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
-      statuses: write
     steps:
       - name: CLA Assistant
         uses: step-security/contributor-assistant-github-action@b9bd60bf1b766fa48dae03427059187137236239 # v2.6.1
