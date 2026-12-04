@@ -1,24 +1,32 @@
-# CLA Privacy Notice — DRAFT / NOT FOR SIGNATURE
+# CLA 隐私声明 — 草案，禁止签署（DRAFT / NOT FOR SIGNATURE）
 
-**Project:** SCAD AI IDE  
-**Repository:** https://github.com/peterisdev42/scad-ai-ide  
-**Version:** 1.0 (proposed)  
-**Status:** Not effective. Signing remains unavailable until the maintainer approves the agreement, notice and lawful intake process.
+- **项目：** SCAD AI IDE
+- **来源仓库：** https://github.com/peterisdev42/scad-ai-ide
+- **版本：** 1.0（拟定）
+- **状态：** 尚未生效。项目所有者批准协议、隐私声明及符合法律要求的接收流程之前，签署功能保持关闭。
 
-The proposed controller is the Project Owner identified in [CLA.md](CLA.md). Contact **peterisdev@proton.me** privately for questions and data-rights requests. GitHub processes account data and comments under its own terms and privacy practices.
+[英文参考译文](CLA-PRIVACY.en.md) · [贡献者许可协议中文草案](CLA.md)
 
-## Proposed records and purposes
+拟定的个人信息处理者为 CLA 所载项目所有者。请通过 **peterisdev@proton.me** 私下提出问题或行使个人信息权利。GitHub 依其自身条款和隐私实践处理账号资料和评论。项目所有者的身份及账号关联证据另行安全保存，默认不写入签署记录库。正式启用前仍须核实适用的处理者身份披露要求。
 
-The standard StepSecurity Contributor Assistant Action reads PR commits and comments. At the currently pinned upstream revision it records signing GitHub username (`name`), numeric ID (`id`), original comment ID (`comment_id`), comment creation time (`created_at`), repository ID (`repoId`) and PR number (`pullRequestNo`). The public signing comment identifies the agreement commit; the file path `signatures/<approved SHA>/cla.json` identifies that version. The Action does not store the comment body in its JSON record. The maintainer may separately retain necessary authorization and consent evidence securely. Purposes are proving license grants, identifying repeat signers and reviewing contributions.
+## 数据、用途及访问
 
-The [cla-signatures branch](https://github.com/peterisdev42/scad-ai-ide/tree/cla-signatures) and signing comments are public: anyone may read, copy, cache or index them. Removal of third-party copies cannot be guaranteed. Do not post identity documents, private contact details or employment evidence publicly. Users may decline to contribute and continue using or forking the software under its public license.
+固定版本的标准 StepSecurity Action 会读取 PR 提交与评论。保存到私有 GitHub 记录仓库对应项目分支的 JSON 包含签署者用户名（`name`）、数字用户 ID（`id`）、评论 ID（`comment_id`）、评论创建时间（`created_at`）、来源仓库 ID（`repoId`）和 PR 编号（`pullRequestNo`）。记录位于版本化路径 `signatures/<批准的完整 SHA>/cla.json`。JSON 不保存声明正文，原评论和路径中的协议提交 SHA 用于定位协议版本及接受证据。记录仓库的提交元数据可能包含维护者或写入账号的作者信息、时间和签署者用户名。
 
-## Before activation
+记录仅用于证明接受、核查授予权利的权限及避免重复签署。私有记录仅供维护者及确有必要的获授权人员访问。请勿将记录复制到公开日志、工件或仓库。必要的授权和同意证据可另行安全保存。
 
-The owner must determine applicable lawful bases, notice, public-disclosure consent, cross-border processing requirements, recipients and retention. Where separate affirmative consent is required, it must be obtained before recording or other regulated processing, not merely before merge. The standard Action does not enforce a separate consent sequence. If the required preconditions cannot be assured, leave it disabled and use an appropriate private manual process or decline the contribution. No declaration is requested under this draft.
+公开 PR 的签署评论、Bot 回复及检查结果仍然公开。Bot 输出可能显示贡献者身份。第三方可读取、复制、缓存或索引公开信息。私有存储减少集中披露，签署过程仍可能公开关联账号。请勿公开提交身份文件、私人联系方式或雇佣证明。您可选择不贡献，仍可依据适用的公开许可证使用或 fork 项目。
 
-## Retention and rights
+## 启用前核查
 
-Retain only evidence necessary for the stated purposes, subject to applicable law and legitimate legal holds. Review retention periodically. Contact **peterisdev@proton.me** to request access, correction, deletion, withdrawal or restriction, or to dispute a record. Pause affected intake while investigating. Privacy withdrawal and the validity of an existing copyright license are separate questions. Evaluate public removal, limited private retention and any lawful obligations individually.
+正式启用前，项目所有者须经适当的法律审阅核实合法处理依据、公开披露的告知与必要的单独同意、跨境处理、GitHub 的角色及其他接收方、处理者身份披露和留存政策。适用的告知或同意须在相关处理前完成，包括公开评论处理或私有记录写入。维护者尚未作出上述法律判断，草案不将私有存储等同于满足全部隐私要求。
 
-Corporate, jointly owned, underage or disputed contributions require private review before acceptance. Do not publish sensitive supporting evidence. Final notice and procedures require explicit approval and versioning before use.
+标准 Action 不能强制先取得单独同意。若无法在相应处理前保证适用的前提，保持自动签署禁用，改用经批准的私下人工授权流程或谢绝贡献。本草案不请求任何接受声明。
+
+## 留存、权利及争议
+
+仅在所述目的必要的范围内保存证据，遵守适用法律及正当的证据保全要求。至少每年按必要性和适用法律审查留存。访问、更正、撤回、删除、限制和争议请求由维护者私下人工处理，必要时暂停接收相关贡献。请联系 **peterisdev@proton.me**。
+
+公开评论、Git 历史和私有备份分别处理。删除当前文件不能保证消除历史、缓存、备份或第三方公开副本。若法律要求清除历史或备份，须另行批准妥善处理，并将依法须保留的证据限于必要范围。撤回隐私同意不当然撤销已经有效授予的著作权许可。
+
+企业、共同权属、未成年人及有争议的贡献，在接收前须私下审查。请勿公开提交敏感证明。最终声明及流程须明确批准并版本化后才可采用。

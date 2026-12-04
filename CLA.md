@@ -1,118 +1,120 @@
-# Contributor License Agreement — DRAFT / NOT FOR SIGNATURE
+# 贡献者许可协议 — 草案，禁止签署（DRAFT / NOT FOR SIGNATURE）
 
-**Version:** 1.0 (proposed final text)  
-**Project:** SCAD AI IDE  
-**Canonical repository:** https://github.com/peterisdev42/scad-ai-ide  
-**Project Owner identifier:** GitHub numeric User ID `340498199` (username at preparation: `peterisdev42`)  
-**Status:** Not effective. No signature is requested or accepted under this draft.
+- **版本：** 1.0（拟定文本）
+- **项目：** SCAD AI IDE
+- **规范仓库：** https://github.com/peterisdev42/scad-ai-ide
+- **项目所有者标识：** GitHub 数字用户 ID `340498199`（起草时用户名为 `peterisdev42`）
+- **状态：** 尚未生效。本草案不请求或接受签署。
 
-> This document is for review only. The final agreement will take effect only when the Project Owner expressly publishes an approved, immutable version for acceptance. Do not sign this draft.
+[英文参考译文](CLA.en.md) · [贡献说明](CONTRIBUTING.md)
 
-## Important terms — please read before accepting the final agreement
+> 本文仅供审阅。项目所有者明确发布经批准且不可变的版本供接受后，最终协议方可生效。请勿签署本草案。
 
-**You keep your copyright. You grant the Project Owner a worldwide, non-exclusive, royalty-free, transferable, sublicensable and, to the extent permitted by law, irrevocable license for the full term of the relevant rights. Your contributions may be used in other projects or licensed separately, including under proprietary commercial terms. The Project Owner may change licensing terms for future releases, including ceasing to offer new versions as open source, without prior notice, further consent or payment to you. Existing public licenses remain in force according to their terms. This agreement also includes a limited patent license, patent-litigation termination, representations about your authority and the origin of your contributions, and electronic acceptance and recordkeeping provisions. Mainland Chinese law governs this agreement, subject to mandatory applicable law.**
+## 重要条款 — 接受最终协议前请阅读
 
-The Project Owner will make these material terms available before acceptance and provide reasonable explanations upon request.
+**您保留著作权。您授予项目所有者一项全球范围、非独占、免版税、可转让、可再许可的许可，在法律允许的范围内不可撤销，并在相关权利的整个保护期内有效。您的贡献可用于其他项目，也可单独许可，包括采用专有商业条款。项目所有者可变更未来版本的许可条件，包括停止以开源方式发布新版本，无需事先通知、再次征得同意或向您支付报酬。已授予公众的许可继续依其各自条款有效。本协议还包括有限专利许可、专利诉讼终止规则、关于您授权权限及贡献来源的陈述，以及电子接受和记录保存条款。本协议适用中国大陆法律，并受必须适用的强制性法律规定约束。**
 
-## 1. Parties and definitions
+项目所有者将在您接受前提供这些重要条款，并应请求作出合理说明。
 
-**Project Owner** means the natural person who, at the time this version is first formally made effective, lawfully owns or controls the relevant Project rights and lawfully operates the GitHub user account identified by numeric ID `340498199`, currently known as `peterisdev42`. The identifier refers to that particular person, not to any subsequent account operator merely by virtue of access to the account. The term includes lawful successors and permitted assignees in relation to rights and obligations lawfully transferred to them. The original person's legal identity and its association with the account are to be privately documented and made available when reasonably necessary to establish the identity of a contracting party, enforce rights or comply with law, using appropriate confidentiality safeguards. A change of username, account control or repository location alone does not transfer rights under this Agreement.
+## 第 1 条 当事人及定义
 
-**You** or **Contributor** means the natural person accepting this Agreement for their own Contributions or the legal entity accepting it through a duly authorized representative. A person accepting for an entity must have authority to bind that entity and grant the specified rights. An individual acceptance does not by itself bind an employer or another rights holder.
+**项目所有者**指本版本首次正式生效时，依法拥有或控制项目相关权利，并合法运营数字 ID 为 `340498199` 的 GitHub 账号（当前用户名为 `peterisdev42`）的自然人。该标识指向该特定自然人，后来仅因取得账号访问权而操作账号的人不因此成为项目所有者。就依法转移的权利与义务而言，本称谓亦包括合法继受人和获准受让人。应私下记录原自然人的法定身份及其与该账号的关联，在为确定合同当事人身份、行使权利或履行法定义务而有合理必要时，在适当的保密保障下提供。仅变更用户名、账号控制人或仓库位置，不会转移本协议项下的权利。
 
-**Project** means SCAD AI IDE, identified by the canonical repository above, including its development and official successor repositories. This Agreement is specific to submissions to this Project; it does not by itself constitute acceptance of a separate project's CLA.
+**您**或**贡献者**指就本人贡献接受本协议的自然人，或通过正式授权代表接受本协议的法律实体。代表实体接受的人须有权约束该实体并授予所列权利。个人接受本协议本身不会约束其雇主或其他权利人。
 
-**Contribution** means any original expression, material, modification or other work of authorship intentionally submitted by You or your authorized representative for consideration for inclusion in, or use by, the Project, including source or object code, patches, tests, documentation, translations, designs, graphics, examples and build or configuration materials. Submission may occur through pull requests, issues, discussions or other channels designated by the Project Owner for contributions. Routine bug reports, ordinary suggestions or discussions not expressly submitted for such use, and materials clearly identified as not being offered as a Contribution, are excluded. Third-party material is subject to Section 6.
+**项目**指由上述规范仓库标识的 SCAD AI IDE，包括其开发仓库和正式后继仓库。本协议仅适用于向本项目提交的材料，接受本协议本身不构成接受其他项目的 CLA。
 
-## 2. Coverage and acceptance
+**贡献**指您或获您授权的代表，为供本项目考虑纳入或使用而有意提交的原创表达、材料、修改或其他作品，包括源代码、目标代码、补丁、测试、文档、翻译、设计、图形、示例、构建及配置材料。您可通过拉取请求（PR）、议题、讨论或项目所有者指定的其他贡献渠道提交。有别于明确供项目使用的提交，日常错误报告、普通建议、一般讨论，以及已明确标示为不作为贡献提交的材料，不属于本协议所称贡献。第三方材料适用第 6 条。
 
-Upon valid acceptance of the final Agreement, it applies to Your eligible Contributions submitted to this Project before, at the time of, or after acceptance, to the extent You have the authority to grant the rights specified here. For earlier Contributions, the grant is made upon acceptance and includes permission for prior uses falling within the granted scope to the extent permitted by law; it does not create fictional earlier consent, bind other authors or waive rights not lawfully waivable. Nothing in this Agreement treats an unsigned submission, silence, a fork, or mere use of the Project as acceptance.
+## 第 2 条 适用范围及接受
 
-One valid acceptance covers subsequent eligible Contributions to the same Project under this version, subject to Sections 6 and 10. Separately submitted third-party materials, contributions from other rights holders and submissions to other projects may require additional authorization.
+在您有效接受最终协议后，本协议适用于您在接受前、接受时或接受后提交给本项目且符合条件的贡献，以您有权授予本协议列明的权利为限。就较早贡献，许可于接受时授予，并在法律允许范围内涵盖落入所授许可范围的先前使用。该授予不会虚构先前同意、约束其他作者或放弃依法不得放弃的权利。未签署的提交、沉默、创建 fork 或仅使用本项目，均不构成接受。
 
-## 3. Copyright and other rights license
+在遵守第 6 条和第 10 条的前提下，一次有效接受涵盖您在本版本下向同一项目提交的后续合格贡献。单独提交的第三方材料、其他权利人的贡献及向其他项目提交的材料，可能需要另行授权。
 
-You retain ownership of Your copyright and other intellectual property rights. No copyright assignment or exclusive license is required.
+## 第 3 条 著作权及其他权利许可
 
-To the extent that You own or are authorized to license the relevant rights, You hereby grant the Project Owner a worldwide, non-exclusive, royalty-free, fully paid-up, transferable and sublicensable license, irrevocable to the fullest extent permitted by law, for the entire duration of those rights (including lawful extensions and renewals), to exercise the following rights in Your Contributions, in whole or in part, in any medium and format:
+您保留对本人贡献的著作权和其他知识产权。本协议不要求转让著作权或授予独占许可。
 
-- reproduce, copy, store, install, execute and otherwise use;
-- modify, adapt, translate, arrange, compile, combine and prepare derivative works;
-- distribute, publish, display, perform, exhibit, broadcast and communicate or make available to the public, including through information networks and on-demand services;
-- rent and otherwise commercially supply copies or access, where applicable; and
-- authorize others to exercise these expressly granted rights, including through multiple tiers of sublicense.
+在您拥有或有权许可相关权利的范围内，您授予项目所有者一项全球范围、非独占、免版税、已全额付清、可转让、可再许可的许可，在法律允许的最大范围内不可撤销，并在该等权利的整个保护期内有效，包括依法延长或续展的期限。项目所有者可采用任何媒介和格式，对贡献的全部或部分行使下列权利：
 
-These permissions apply to Contributions separately or as incorporated into any work, product, service or project, whether or not related to the Project, in source or binary form, for commercial or non-commercial purposes. They include the right to use, distribute and sublicense modifications and derivative works incorporating the Contributions. The Project Owner is not required to exercise any licensed right.
+- 复制、拷贝、存储、安装、运行及以其他方式使用。
+- 修改、改编、翻译、编排、编译、组合及制作演绎作品。
+- 发行、出版、展示、表演、展览、广播、传播或向公众提供，包括通过信息网络和按需服务提供。
+- 在适用时出租，或以其他商业方式提供复制件或访问。
+- 授权他人行使上述明确授予的权利，包括多层再许可。
 
-To the extent required to exercise the foregoing rights, You grant equivalent permissions under any related rights or database rights that You lawfully control. Rights not expressly granted or not lawfully licensable remain with their respective holders.
+上述许可适用于贡献单独使用，或纳入任何作品、产品、服务或项目后使用，无论是否与本项目有关，无论采用源代码或二进制形式，也无论用于商业或非商业目的。许可包括使用、分发和再许可包含该贡献的修改及演绎作品。项目所有者无义务行使任何获许可的权利。
 
-## 4. Relicensing, compensation and future development
+为行使上述权利所必需时，您就自己依法控制的相关权利或数据库权利授予同等许可。未明确授予或依法无法许可的权利，仍由各自权利人保有。
 
-**The Project Owner may distribute, license and sublicense Contributions, alone or in combination with other works, under any lawful license or commercial terms of its choice, including open-source, source-available, proprietary, dual or multiple licensing, and may change the licensing model for future versions or stop releasing new versions under open-source terms. No prior notice, further approval, royalty, revenue share or other payment to You is required for exercising the rights validly granted under this Agreement, except as required by mandatory law or a separate express written agreement.** Voluntary rewards or separately contracted work are unaffected.
+## 第 4 条 再许可、报酬及后续开发
 
-The Project Owner is not making a commitment to maintain any future release, feature or Contribution under a particular license, or to continue publishing source code. The Project's intended public license at preparation is `GPL-3.0-only`. This Agreement is a separate inbound grant and does not itself change the public license. It does not withdraw, narrow or retroactively alter permissions already validly granted to the public, nor authorize disregard of applicable third-party license obligations.
+**项目所有者可以自行选择任何合法许可或商业条款，对贡献单独发行、许可或再许可，或将其与其他作品组合后进行上述处置，包括采用开源、源代码可见、专有、双重或多重许可。项目所有者可改变未来版本的许可方式，或停止以开源条款发布新版本。为行使本协议有效授予的权利，项目所有者无需事先通知、再次取得您的批准，也无需向您支付版税、收益分成或其他款项，除非强制性法律另有要求，或双方另有明确书面约定。** 自愿奖励及另行签约的工作不受影响。
 
-## 5. Patent license and patent litigation
+项目所有者不承诺在任何特定许可下维护未来的版本、功能或贡献，也不承诺持续发布源代码。起草时本项目拟采用的公开许可证为 `GPL-3.0-only`。本协议是贡献者向项目提供的独立授权，不会自行改变公开许可证，也不会撤回、缩小或追溯变更已经有效授予公众的许可，且不允许忽略适用的第三方许可义务。
 
-To the extent You have authority to grant the license, You grant the Project Owner and recipients of authorized sublicenses a worldwide, non-exclusive, royalty-free, transferable and sublicensable patent license for the full term of the applicable patent rights to make, have made, use, offer for sale, sell, import and otherwise transfer or commercially exploit Your Contributions, and combinations of Your Contributions with the Project to which they were submitted.
+## 第 5 条 专利许可及专利诉讼
 
-This grant covers only patent claims that You can license and that are necessarily infringed by Your Contributions alone or by their combination with the Project as it existed when the relevant Contributions were submitted. It does not cover unrelated patents or claims necessarily infringed only by later additions not included in the grant. The license is irrevocable to the extent permitted by law, except for the termination rule below.
+在您有权授予许可的范围内，您授予项目所有者及获授权的再许可接收方一项全球范围、非独占、免版税、可转让、可再许可的专利许可，在适用专利权的整个保护期内有效。该许可允许制造、委托制造、使用、许诺销售、销售、进口、以其他方式转移或商业利用您的贡献，以及您的贡献与其所提交项目的组合。
 
-If a recipient of this patent grant initiates patent litigation against any person or entity, including by counterclaim or cross-claim, alleging that the relevant Contribution or the work into which it was submitted constitutes direct or contributory patent infringement, the patent licenses granted **to that litigating recipient under this Section for that Contribution or work** terminate from the date the claim is filed, to the extent permitted by law. This provision does not terminate the copyright license, independent public licenses or patent rights granted under other agreements. Nothing here grants You an independent license to the Project Owner's patents. The Project Owner and authorized recipients may rely on the patent permissions for uses within their scope.
+该许可仅涵盖您有权许可，且仅实施您的贡献或将其与提交时的项目结合实施便会必然侵犯的专利权利要求。许可不涵盖无关专利，也不涵盖仅因后来加入且不在授权范围内的内容而必然侵犯的权利要求。除下列终止规则外，该许可在法律允许范围内不可撤销。
 
-## 6. Authority, provenance, corporate and AI-assisted contributions
+如果本项专利许可的接收方对任何个人或实体提起专利诉讼，包括提出反诉或交叉诉讼请求，主张相关贡献或接收该贡献的作品构成直接专利侵权或帮助专利侵权，则**本条就该贡献或作品授予该提起诉讼的接收方的专利许可**，在法律允许范围内自提出该诉讼请求之日起终止。本条不会终止著作权许可、独立的公开许可或其他协议项下授予的专利权利。本条不向您单独授予项目所有者的专利许可。项目所有者及获授权的接收方可就许可范围内的使用依赖该等专利许可。
 
-You represent, when accepting this Agreement and submitting each Contribution covered by it, that:
+## 第 6 条 授权权限、来源、实体及 AI 辅助贡献
 
-- You have legal capacity and the authority required to grant the specified rights. Where rights belong to an employer, client, institution, co-author or another person, You have obtained the necessary authorization, or have clearly identified the limitations before submission. You will not purport to grant rights that You do not possess.
-- To the best of Your knowledge after reasonable inquiry, Your original Contributions do not infringe third-party intellectual property rights; You will disclose material third-party content, its source, applicable licenses and other known restrictions. Such content is not relicensed under this Agreement beyond the rights You are authorized to grant.
-- If You submit on behalf of an entity, You are duly authorized to bind it. The Project Owner may request separate corporate acceptance, authorization evidence, or acceptance from additional rights holders where appropriate.
-- If You use generative AI or other automated tools, You will reasonably review the resulting material and applicable tool terms, disclose material known provenance or rights restrictions, and grant only rights You actually control. This Agreement does not assert copyright ownership in material that is not legally protected or confer rights in third-party or AI-generated material that You do not control.
+在接受本协议时，以及每次提交本协议涵盖的贡献时，您作出以下陈述：
 
-If You discover an error in these representations, a material restriction or a third-party claim, You agree to notify the Project Owner promptly and to provide reasonable cooperation and available information to clarify provenance or authority. This is not an obligation to fund litigation or an unlimited indemnity. Sensitive supporting evidence should be exchanged privately when appropriate.
+- 您具有授予所列权利所需的民事行为能力和授权权限。雇主、客户、机构、共同作者或其他人拥有权利时，您已取得必要授权，或已在提交前明确说明限制。您不会声称授予自己并不拥有的权利。
+- 经合理调查，据您所知，您的原创贡献不侵犯第三方知识产权。您会披露重要的第三方内容、来源、适用许可及其他已知限制。该等内容不会依据本协议在超出您有权授予的范围内被重新许可。
+- 如果您代表实体提交，您已获得约束该实体的正式授权。适当时，项目所有者可要求实体另行接受、提交授权证明，或由其他权利人另行接受。
+- 使用生成式 AI 或其他自动化工具时，您会合理审查生成材料及适用工具条款，披露已知的重要来源或权利限制，并仅授予自己实际控制的权利。本协议不会主张对不受法律保护的材料享有著作权，也不会为您并不控制的第三方或 AI 生成材料创设权利。
 
-## 7. Attribution, moral rights and warranties
+如发现陈述有误、存在重大限制或出现第三方主张，您同意及时通知项目所有者，并提供合理协助及可取得的信息，以澄清来源或授权权限。该义务不包括出资承担诉讼费用或承担无限赔偿责任。适当时应私下交换敏感证明材料。
 
-Nothing in this Agreement transfers or requires a blanket waiver of moral rights, including the rights of authorship, attribution and integrity, to the extent protected by applicable law. You authorize modifications and publication consistent with the expressly granted rights, subject to applicable non-waivable rights. The Project Owner will respect applicable legal and license-based attribution requirements, but undertakes no additional obligation to display Your name in product interfaces or marketing materials.
+## 第 7 条 署名、著作人身权及保证
 
-Except for the express representations in this Agreement and obligations imposed by mandatory law, Contributions are provided on an **as-is** basis without additional warranties, including warranties of quality, fitness for a purpose or absence of defects. Neither party assumes an open-ended indemnification obligation under this Agreement. No provision excludes or limits liability where such exclusion or limitation is prohibited by law.
+本协议不转移或要求一概放弃适用法律所保护的著作人身权，包括作者身份、署名及保护作品完整的权利。在适用的不可放弃权利限制下，您授权依照明确授予的权利修改和发表贡献。项目所有者将遵守适用法律和许可证的署名要求，无额外义务在产品界面或营销材料中显示您的姓名。
 
-## 8. Project governance and relationship
+除本协议的明示陈述及强制性法律规定的义务外，贡献按**现状**提供，不附加任何保证，包括质量、特定用途适用性或无缺陷的保证。双方均不依本协议承担无期限或无范围限制的赔偿义务。法律禁止排除或限制责任时，本协议不排除或限制该责任。
 
-The Project Owner may accept, reject, modify, remove, discontinue or decline to use any Contribution at its discretion, subject to applicable law. Acceptance of this Agreement does not require the Project Owner to merge, publish, maintain, support or compensate any Contribution.
+## 第 8 条 项目治理与双方关系
 
-This Agreement does not create an employment, partnership, joint venture, agency, fiduciary, equity, profit-sharing or exclusive development relationship. Neither party has authority to bind the other merely because of this Agreement.
+在适用法律约束下，项目所有者可自行决定接受、拒绝、修改、移除、停止使用或不使用任何贡献。接受本协议不要求项目所有者合并、发布、维护或支持贡献，也不要求为贡献支付报酬。
 
-## 9. Transfer, succession and enforcement cooperation
+本协议不建立雇佣、合伙、合资、代理、信义、股权、利润分配或排他开发关系。任何一方均不因本协议本身有权约束另一方。
 
-**The Project Owner may assign or transfer the licenses and other transferable rights granted by this Agreement, in whole or in part, to a lawful successor, acquirer, entity formed to operate the Project, or another lawful assignee, without further consent or advance notice from You, to the extent permitted by law.** Sublicensing may occur independently of assignment. Any transfer of contractual obligations remains subject to applicable mandatory requirements; this provision does not relieve an existing party of liabilities that law does not permit it to transfer or exclude.
+## 第 9 条 转让、继受及权利维护协助
 
-You agree to provide reasonable assistance to establish the grant and Your authority if needed for an intellectual property audit, licensing transaction or genuine infringement dispute, without assuming an obligation to bear litigation costs or to transfer copyright. Nothing here purports to confer standing to sue where the law requires a separate authorization or legal interest.
+**在法律允许范围内，项目所有者可将本协议授予的许可及其他可转让权利，全部或部分让与或转移给合法继受人、收购方、为运营本项目而设立的实体或其他合法受让人，无需再次征得您同意或事先通知您。** 再许可可独立于转让进行。合同义务的转移仍须遵守适用的强制性规定。本条不免除法律不允许转移或排除的既有责任。
 
-## 10. Duration, survival and new versions
+在知识产权审计、许可交易或真实侵权争议确有需要时，您同意为证明授权及您享有相应授权权限提供合理协助，但不因此有义务承担诉讼费用或转让著作权。若法律要求另行授权或具有法律上的利害关系，本协议不当然赋予起诉资格。
 
-Subject to mandatory law and the express patent termination in Section 5, the licenses already validly granted survive withdrawal of a Contribution, termination of participation, account deletion, repository transfer, project discontinuation or termination of this Agreement, for the duration stated above. A later change of mind alone does not revoke an existing irrevocable grant. Any non-waivable statutory right or remedy remains unaffected.
+## 第 10 条 期限、存续及新版本
 
-The Project Owner may publish new CLA versions prospectively. A new version does not unilaterally expand rights granted under a previously accepted version or invalidate an existing license. Any new grant or materially expanded obligations require valid acceptance by the relevant rights holder. Future submissions may be made subject to acceptance of an applicable new version. Previously accepted agreement texts and evidence of acceptance must be preserved as necessary to establish the rights granted.
+在强制性法律及第 5 条明示的专利许可终止规则约束下，已有效授予的许可在撤回贡献、退出参与、注销账号、转移仓库、停止项目或终止本协议后，仍在上述许可期限内存续。仅改变意愿不会撤销既有不可撤销的许可。任何依法不得放弃的权利或救济均不受影响。
 
-## 11. Electronic acceptance, notice and records
+项目所有者可发布面向未来的新版本。新版本不会单方扩大先前已接受版本下授予的权利，也不会使已有许可失效。任何新的授权或实质性扩大的义务均需由相关权利人有效接受。后续提交可要求接受届时适用的新版本。应在证明所授权利所需的范围内保留先前接受的协议文本及接受证据。
 
-After this version has been formally approved and published, acceptance may be made by posting the exact declaration provided by the Project's CLA workflow from an account You are authorized to use. The declaration identifies this Project and the full Git commit SHA of the approved agreement. Other documented methods of acceptance may be agreed with the Project Owner when additional identity or corporate authority verification is needed. You must have a reasonable opportunity to read and understand the agreement and request explanations before accepting. An automated status check, account identifier or ordinary PR comment alone does not conclusively prove legal identity or ownership of contributed rights.
+## 第 11 条 电子接受、告知及记录
 
-The Project's current signing mechanism is designed to store the GitHub username and numeric user ID, signature comment ID and creation time, repository ID and pull request number in the public `cla-signatures` branch. The version-specific record path identifies the agreement commit SHA, and the original acceptance declaration is posted as a public PR comment. Do not include private identification documents, personal contact details or other sensitive information in public signature comments.
+本版本获正式批准并发布后，您可使用自己获准使用的账号，在公开 PR 发表评论，发布项目 CLA 工作流提供的准确声明。声明标识本项目及获批准协议的完整 Git 提交 SHA。如需额外核验身份或实体授权，您与项目所有者可约定其他有记录的接受方式。在接受前，您应有合理机会阅读及理解协议，并可请求说明。自动状态检查、账号标识或普通 PR 评论本身不足以最终证明法律身份或对贡献享有权利。
 
-These records are intended to evidence acceptance, verify licensing authority, prevent repeated signing and support legitimate legal and licensing inquiries. Record handling, public disclosure, retention, transfer and access must comply with applicable data protection law; the CLA does not constitute a blanket waiver of privacy rights. The Project Owner must provide an appropriate privacy notice and obtain any separately required consent before activating public signature recording or undertaking other regulated processing. Identity and authority documentation requested privately must be handled with appropriate confidentiality and access controls. A contributor may contact the Project Owner through the canonical repository to request an appropriate private contact channel, explanations, or exercise applicable data rights, without publishing sensitive information.
+拟采用的签署流程将 GitHub 用户名、数字用户 ID、签署评论 ID、创建时间、来源仓库 ID 及 PR 编号写入私有签署记录库的项目分支，仅限获授权人员访问。记录文件的版本化路径包含协议提交 SHA，JSON 不保存声明正文。原接受声明仍是公开 PR 评论。请勿在公开签署评论中提交身份证明、私人联系方式或其他敏感信息。
 
-## 12. Governing law, disputes and general provisions
+记录用于证明接受、核查授权、避免重复签署及处理正当法律和许可事项。处理、公开、留存、传输和访问均须符合适用的数据保护法律，本协议不构成对隐私权的一概放弃。项目所有者须提供适当的[隐私声明](CLA-PRIVACY.md)，并在公开签署处理或其他受规制处理之前取得任何依法另行要求的同意。私下取得的身份或授权材料应采取适当保密及访问控制。贡献者可发邮件至 **peterisdev@proton.me**，请求安排私下联系渠道、获得说明或行使适用的数据权利，也可通过规范仓库请求私下联系渠道。请勿在公开渠道披露敏感信息。
 
-This Agreement is governed by the laws of the People's Republic of China applicable in mainland China (for this choice of law, excluding the laws of Hong Kong SAR, Macao SAR and Taiwan), without displacing overriding mandatory law that applies to the parties, particular rights or proceedings. The choice does not purport to determine intellectual property ownership, infringement or available remedies in every jurisdiction.
+## 第 12 条 准据法、争议及一般条款
 
-The parties should first seek an amicable resolution of disputes where reasonably practicable. If no resolution is reached, either party may seek relief in a court of competent jurisdiction under applicable procedural law. Nothing precludes lawful urgent or interim relief or enforcement of intellectual property rights in an appropriate jurisdiction. No exclusive forum or compulsory arbitration is established by this Agreement.
+本协议以在中国大陆适用的中华人民共和国法律为准据法。仅为本准据法选择之目的，不包括香港特别行政区、澳门特别行政区和台湾地区适用的法律。本选择不排除对当事人、特定权利或有关程序必须适用的强制性规定，也不当然决定各司法辖区的知识产权归属、侵权或可获救济。
 
-If a provision is held invalid or unenforceable, the remaining provisions continue to the extent permitted by law and consistent with the essential purpose of the Agreement. Failure to exercise a right does not by itself waive that right. This Agreement and any separately agreed written authorization applicable to the particular Contribution set out the parties' additional inbound licensing arrangement; existing public and third-party licenses continue independently. Changes to previously accepted contractual terms require the consent or other lawful basis necessary for such changes.
+在合理可行时，双方应先寻求友好解决争议。如果未能解决，任何一方均可依适用的程序法向有管辖权的法院寻求救济。本协议不妨碍依法申请紧急或临时救济，或在适当司法辖区维护知识产权。本协议不约定专属管辖法院或强制仲裁。
 
-The English text is the proposed authoritative text, subject to applicable law. A translation may be provided for convenience and explanation; no language clause limits mandatory rights.
+条款被认定无效或不可执行时，其余条款在法律允许且与本协议基本目的相容的范围内继续有效。未行使权利本身不构成放弃。本协议及双方就特定贡献另行达成的书面授权，共同确定双方额外的贡献许可安排。已有公开许可和第三方许可继续独立适用。变更先前已接受的合同条款，须取得该等变更所需的同意或具备其他合法依据。
+
+简体中文文本为准，英文仅供参考。语言条款不限制适用法律规定的强制性权利或语言权利。
 
 ---
 
-**Review status:** This proposed text is not effective, is not legal advice, and is not open for signature. The Project Owner must privately establish the identity association, arrange an appropriate legal and privacy review (including notice, separate consent where required, cross-border record handling and a usable contact channel), and expressly approve a final immutable version before activating the signing workflow.
+**审阅状态：** 本拟定文本尚未生效，不构成法律意见，不开放签署。项目所有者须私下核实身份关联，安排适当的法律和隐私审阅，包括告知、依法必要的单独同意、记录的跨境处理和有效联系渠道，并在启用签署工作流前明确批准不可变的最终版本。

@@ -24,17 +24,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
-      contents: write
+      contents: read
       pull-requests: write
     steps:
       - name: CLA Assistant
         uses: step-security/contributor-assistant-github-action@b9bd60bf1b766fa48dae03427059187137236239 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PERSONAL_ACCESS_TOKEN: ${{ secrets.CLA_STORAGE_TOKEN }}
         with:
           path-to-document: https://github.com/peterisdev42/scad-ai-ide/blob/${{ vars.CLA_DOCUMENT_SHA }}/CLA.md
           path-to-signatures: signatures/${{ vars.CLA_DOCUMENT_SHA }}/cla.json
-          branch: cla-signatures
+          remote-organization-name: peterisdev42
+          remote-repository-name: cla-records
+          branch: scad-ai-ide
           allowlist: peterisdev42,dependabot[bot],github-actions[bot]
           custom-pr-sign-comment: I agree to the CLA for SCAD AI IDE at commit ${{ vars.CLA_DOCUMENT_SHA }}.
           use-dco-flag: 'false'
