@@ -14,20 +14,25 @@ export function inventory(histories, gitVersions, releaseTargets = targetNames) 
     const releases = [...versions].sort(compareVersions).map(version => {
         const byMarket = Object.fromEntries(markets.map(market => {
             const history = histories.find(item => item.provider === market)
-            const entries = history.versions.filter(item => item.version === version)
-            return [market, { presence: !history.complete ? 'unknown' : entries.length ? 'present' : 'absent', entries }]
+            const entries = history?.versions.filter(item => item.version === version) ?? []
+            return [market, { presence: !history ? 'not-in-scope' : !history.complete ? 'unknown' : entries.length ? 'present' : 'absent', entries }]
         }))
-        const records = Object.values(byMarket).flatMap(item => item.entries)
-        const expectedTargets = gitVersions.plans?.[version]?.targets ?? releaseTargets
+        const plan = gitVersions.plans?.[version]
+        const expectedMarkets = plan?.plannedMarkets ?? markets
+        const activeMarkets = expectedMarkets.filter(market => histories.some(history => history.provider === market))
+        const records = activeMarkets.flatMap(market => byMarket[market].entries)
+        const outsidePlan = markets.some(market => !expectedMarkets.includes(market) && byMarket[market].entries.length)
+        const expectedTargets = plan?.targets ?? releaseTargets
         let status = 'unknown'
-        if (records.some(item => item.preRelease !== (versionChannel(version) === 'preview') ||
+        if (outsidePlan || records.some(item => item.preRelease !== (versionChannel(version) === 'preview') ||
             !expectedTargets.includes(item.target))) status = 'conflict'
         else if (complete) {
-            if (records.length === 0) status = 'reserved'
-            else if (records.length === expectedTargets.length * markets.length) status = 'occupied'
+            if (!activeMarkets.length) status = 'not-in-scope'
+            else if (records.length === 0) status = 'reserved'
+            else if (records.length === expectedTargets.length * activeMarkets.length) status = activeMarkets.length === expectedMarkets.length ? 'occupied' : 'scope-complete'
             else status = 'partial'
         }
-        return { version, status, markets: byMarket }
+        return { version, status, plannedMarkets: expectedMarkets, markets: byMarket }
     })
     return { complete, releases }
 }

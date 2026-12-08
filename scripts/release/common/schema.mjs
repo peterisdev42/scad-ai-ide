@@ -29,14 +29,15 @@ const analysis = object({
     risks: array(string(), { maxItems: 100 }), confidence: { type: 'number', minimum: 0, maximum: 1 }, needsReview: boolean,
 }, ['risks'])
 const planSchema = object({
-    schemaVersion, releaseId: managedReleaseId,
+    schemaVersion: { enum: [1, 2] }, releaseId: managedReleaseId,
+    plannedMarkets: array({ enum: markets }, { minItems: 1, maxItems: 2, uniqueItems: true }),
     repository: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$' },
     extension: object({ publisher: identifier, name: identifier }), version, channel, preRelease: boolean,
     sourceCommit: commit, tag: { type: 'string', pattern: '^v[0-9.]+$' },
     targets: array(target, { minItems: 1, maxItems: 4, uniqueItems: true }),
     changeAnalysis: analysis, status: { const: 'draft-unreserved' }, offlineMock: { const: true },
     maintenanceTag: { type: 'string', pattern: '^v[0-9.]+$' },
-}, ['status', 'offlineMock', 'maintenanceTag'])
+}, ['status', 'offlineMock', 'maintenanceTag', 'plannedMarkets'])
 const artifactSchema = object({
     schemaVersion, releaseId: managedReleaseId, planSha256: hash, version, channel, sourceCommit: commit,
     artifacts: array(object({
@@ -89,8 +90,24 @@ export function orderedTargets(values) {
     return targetNames.filter(target => values.includes(target))
 }
 
+export function marketScope(value = 'all') {
+    requireRelease(['vscode', 'openvsx', 'all'].includes(value), 'Invalid market scope')
+    return value === 'all' ? [...markets] : [value]
+}
+
+export const plannedMarkets = plan => plan.plannedMarkets ?? [...markets]
+
+export function executionMarkets(plan, value) {
+    const planned = plannedMarkets(plan)
+    const selected = value === undefined ? planned : marketScope(value)
+    requireRelease(selected.every(market => planned.includes(market)), 'Execution market outside frozen Plan', 4)
+    return selected
+}
+
 export function validatePlan(plan) {
     validate('plan', plan)
+    requireRelease(plan.schemaVersion === 1 ? !plan.plannedMarkets : Boolean(plan.plannedMarkets), 'Invalid Plan market schema')
+    if (plan.plannedMarkets) requireRelease(markets.filter(m => plan.plannedMarkets.includes(m)).join() === plan.plannedMarkets.join(), 'Unsorted Plan markets')
     requireRelease([plan.repository, plan.extension.publisher, plan.extension.name, plan.sourceCommit].every(value =>
         value.trim() === value), 'Unexpected whitespace in Plan identity')
     requireRelease(plan.releaseId === `${plan.extension.name}-v${plan.version}` &&

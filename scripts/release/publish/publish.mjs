@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import lockfile from 'proper-lockfile'
 import { readVsix, verifyArtifactSet } from '../build/verify.mjs'
 import { readJson, requireRelease, sha256, writeJson } from '../common/io.mjs'
-import { digest, validate } from '../common/schema.mjs'
+import { digest, validate, plannedMarkets, executionMarkets } from '../common/schema.mjs'
 import { markets } from '../common/target-matrix.mjs'
 import { validateMarketHistory } from '../version/providers.mjs'
 
@@ -12,7 +12,7 @@ const report = (status, metadata = false, bytes = false) => ({
     status, remoteMetadataVerified: metadata, bytesVerified: bytes,
 })
 
-async function queryMarket(provider, plan) {
+export async function queryMarket(provider, plan) {
     try {
         const history = await provider.query(plan.extension)
         return history.complete ? validateMarketHistory(history.versions).filter(item => item.version === plan.version) : null
@@ -21,7 +21,7 @@ async function queryMarket(provider, plan) {
     }
 }
 
-async function compareMarket(provider, plan, artifact, versions) {
+export async function compareMarket(provider, plan, artifact, versions) {
     if (!versions) return report('unknown')
     if (versions.some(item => !plan.targets.includes(item.target) || item.preRelease !== plan.preRelease)) {
         return report('conflict')
@@ -37,9 +37,9 @@ async function compareMarket(provider, plan, artifact, versions) {
     return report('present-unverifiable', true)
 }
 
-async function reconcile(plan, manifest, providers) {
+async function reconcile(plan, manifest, providers, scope) {
     const output = {}
-    for (const market of markets) {
+    for (const market of scope) {
         const provider = providers[market]
         const versions = await queryMarket(provider, plan)
         const entries = await Promise.all(manifest.artifacts.map(async item =>
@@ -81,8 +81,8 @@ function checkExistingState(state, expected, plan) {
     'Publish state belongs to different release inputs', 4)
 }
 
-function overall(state) {
-    const cells = Object.values(state.targets).flatMap(Object.values)
+function overall(state, scope = markets, targets) {
+    const cells = scope.flatMap(market => (targets ?? Object.keys(state.targets[market])).map(target => state.targets[market][target]))
     const successful = cells.filter(item => item.status === 'verified').length
     if (successful === cells.length) return 'complete'
     if (successful) return 'partial'
@@ -90,7 +90,7 @@ function overall(state) {
     return 'pending'
 }
 
-function verifyRuntime(manifest, paths = []) {
+export function verifyRuntime(manifest, paths = []) {
     const expected = digest(manifest)
     const evidence = paths.map(path => validate('smoke', readJson(path)))
     requireRelease(evidence.every(item => item.artifactsSha256 === expected), 'Smoke evidence refers to a different Manifest', 4)
@@ -103,8 +103,7 @@ function verifyRuntime(manifest, paths = []) {
 }
 
 function selectedCells(plan, options) {
-    const requestedMarkets = options.market && options.market !== 'all' ? [options.market] : markets
-    requireRelease(requestedMarkets.every(market => markets.includes(market)), 'Invalid market')
+    const requestedMarkets = executionMarkets(plan, options.market)
     const requestedTargets = options.target ?? plan.targets
     requireRelease(requestedTargets.every(target => plan.targets.includes(target)), 'Target not in Plan')
     return requestedMarkets.flatMap(market => requestedTargets.map(target => ({ market, target })))
@@ -112,6 +111,10 @@ function selectedCells(plan, options) {
 
 export async function publishRelease(plan, manifest, manifestPath, options, dependencies) {
     const selected = selectedCells(plan, options)
+    const scope = executionMarkets(plan, options.market)
+    const planned = plannedMarkets(plan)
+    // Legacy callers retain the original completion contract. New plans report both scopes.
+    const scopeReport = { plannedMarkets: planned, executionMarkets: scope, enabledMarkets: [], deferredMarkets: [...markets] }
     const { providers, verifyReservation, pause = delay } = dependencies
     if (options.apply) {
         requireRelease(!plan.status && !plan.offlineMock && options.confirmRelease === plan.releaseId,
@@ -121,7 +124,7 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
     const directory = dirname(resolve(manifestPath))
     const statePath = join(directory, 'publish-state.json')
     if (!options.apply) {
-        const remote = options.query ? await reconcile(plan, manifest, providers) : undefined
+        const remote = options.query ? await reconcile(plan, manifest, providers, scope) : undefined
         const manualReviewRequired = []
         if (remote) {
             const expected = newState(plan, manifest)
@@ -129,7 +132,7 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
             requireRelease(!hasState || lstatSync(statePath).isFile(), 'Unsafe publish-state path', 4)
             const previous = hasState ? readJson(statePath) : expected
             checkExistingState(previous, expected, plan)
-            for (const market of markets) {
+            for (const market of scope) {
                 for (const { target, sha256: artifactSha256 } of manifest.artifacts) {
                     const observation = remote[market][target]
                     const cell = previous.targets[market][target]
@@ -152,7 +155,7 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
         const statuses = remote ? Object.values(remote).flatMap(Object.values).map(item => item.status) : []
         const code = statuses.includes('unknown') ? 3 :
             statuses.some(status => ['blocked', 'conflict', 'present-unverifiable'].includes(status)) ? 4 : 0
-        return { dryRun: true, releaseId: plan.releaseId, planSha256: digest(plan), artifactsSha256: digest(manifest),
+        return { ...scopeReport, dryRun: true, releaseId: plan.releaseId, planSha256: digest(plan), artifactsSha256: digest(manifest),
             ...(plan.status && { planStatus: plan.status }), actions, ...(remote && { remote, manualReviewRequired }), code }
     }
 
@@ -175,17 +178,17 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
         const state = existsSync(statePath) ? readJson(statePath) : expected
         checkExistingState(state, expected, plan)
         const save = () => {
-            state.overall = overall(state)
+            state.overall = overall(state, planned)
             writeJson(statePath, state)
         }
-        const remote = await reconcile(plan, manifest, providers)
-        for (const market of markets) {
+        const remote = await reconcile(plan, manifest, providers, scope)
+        for (const market of scope) {
             for (const target of plan.targets) {
                 state.targets[market][target] = checkedCell(state.targets[market][target], remote[market][target], plan.version)
             }
         }
         save()
-        const statuses = Object.values(state.targets).flatMap(Object.values).map(cell => cell.status)
+        const statuses = scope.flatMap(market => Object.values(state.targets[market])).map(cell => cell.status)
         if (statuses.includes('unknown') || statuses.includes('blocked')) {
             return { state, statePath, code: statuses.includes('unknown') ? 3 : 4 }
         }
@@ -236,7 +239,8 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
             save()
             if (result.status === 'conflict' || result.status === 'present-unverifiable') return { state, statePath, code: 4 }
         }
-        return { state, statePath, code: state.overall === 'complete' ? 0 : 6 }
+        const executionOverall = overall(state, scope, options.target)
+        return { ...scopeReport, state, statePath, executionOverall, code: (plan.schemaVersion === 1 ? state.overall : executionOverall) === 'complete' ? 0 : 6 }
     } finally {
         if (snapshotRoot) rmSync(snapshotRoot, { recursive: true, force: true })
         await unlock()

@@ -1,5 +1,9 @@
 # SCAD AI IDE 发布手册
 
+> **Marketplace 改造阶段（未生产就绪）**：新计划 schema 2 冻结 `plannedMarkets`，支持 `--market vscode|openvsx|all` 规划、验证及 dry-run。旧计划 schema 1 保留原始摘要、默认双市场。当前生产 `release:version:reserve --apply` 和 `release:publish/deploy --apply` 暂停，等待可信发布及远端持久化 journal 的实现和验收；下文旧 PAT 发布说明仅供历史参考，不能作为当前生产操作。未确认 Publisher，不执行真实市场写入。
+>
+> 示例：`npm run release:version:plan -- --market vscode --publisher <verified-id> --channel preview --change fix --commit <SHA> --out releases/0.1.0/release-plan.draft.json`。`release:deploy:vscode`、`release:deploy:openvsx`、`release:deploy:all` 是固定市场 dry-run 别名；统一 `release:deploy` 必须显式给出 `--market`。传入同一 Plan/Manifest 和 `--dry-run`。不能扩大冻结范围。当前两个生产市场均未启用，尚未实现 OIDC、远端 staging/dispatch、跨机器 journal 和生产验收。
+
 版本管理、构建和发布可以独立执行。版本管理生成 `release-plan.draft.json`，Git annotated tag 持久化冻结 Plan 和 SHA-256，Builder 交付 VSIX 与 `release-artifacts.json`，Publisher 核验原始 VSIX 并记录逐市场、逐目标状态。
 
 ## 历史 OpenSCAD 构建
@@ -111,3 +115,8 @@ npm run release:reconcile -- --plan releases/0.1.0/release-plan.json \
 | win32-x64 | 通过 | 未运行 | 未运行 |
 
 四目标 Manifest 的离线发布 dry-run 生成八项操作。Git 预留并发、模拟上传、断线对账和恢复覆盖在 `npm run test:release` 中。真实发布仍需正式市场身份和 Linux、Windows 的运行证据。
+
+
+### Trusted Publishing 认证和远端 journal 基础
+
+旧 Marketplace PAT 适配器已替换为只读 provider；本地不能直接上传。微软 OIDC adapter 只接受官方仓库、受保护 main、手动 dispatch、固定 workflow 和已确认 Publisher 的运行上下文。生产仍关闭。新增固定 target 的 create-only intent/ack/verified journal 及独立 Git ref 锚点契约，离线测试覆盖重复 intent、丢失资产和写入失败。GitHub draft 资产 transport、受保护 workflow、端到端验收尚待完成。GitHub OIDC 授权只有真实发布才可确认；本阶段不启用 Open VSX。

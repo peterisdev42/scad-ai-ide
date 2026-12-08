@@ -56,36 +56,32 @@ function mockProviders({ plan, manifest }) {
 
 const confirmation = plan => ({ apply: true, confirmRelease: plan.releaseId })
 
-test('market verify-pat rejects a publisher mismatch without exposing credentials', async t => {
-    const { directory } = setup(t)
-    for (const [binary, variable] of [['@vscode/vsce/vsce', 'VSCE_PAT'], ['ovsx/bin/ovsx', 'OVSX_PAT']]) {
-        const tool = join(directory, 'node_modules', binary)
-        mkdirSync(join(tool, '..'), { recursive: true })
-        writeFileSync(tool, `
-            const pat = process.env.${variable}
-            if (pat !== 'fake-secret' || process.argv[2] !== 'verify-pat' || process.argv[3] !== 'example-publisher') {
-                console.error(pat)
-                process.exitCode = 1
-            }
-        `)
+test('local provider denies writes and OIDC provider checks context and isolates credentials', async () => {
+    const { providers, trustedVscodeProvider } = await import('../publish/providers.mjs')
+    for (const provider of Object.values(providers())) {
+        await assert.rejects(provider.authenticate('publisher'), /disabled/)
+        await assert.rejects(provider.upload('example.vsix'), /disabled/)
     }
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
-        import { providers } from ${JSON.stringify(new URL('../publish/providers.mjs', import.meta.url).href)}
-        for (const provider of Object.values(providers(process.argv[1]))) {
-            await provider.authenticate('example-publisher')
-            try {
-                await provider.authenticate('wrong-publisher')
-                process.exitCode = 1
-            } catch (error) {
-                console.log(error.code, error.message)
-            }
-        }
-    `, directory], { env: { ...process.env, VSCE_PAT: 'fake-secret', OVSX_PAT: 'fake-secret' } })
-    assert.equal(stderr, '')
-    assert.deepEqual(stdout.trim().split('\n'), [
-        '3 vscode publisher verification failed',
-        '3 openvsx publisher verification failed',
-    ])
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'peterisdev42/scad-ai-ide',
+        GITHUB_REF: 'refs/heads/main', GITHUB_REF_PROTECTED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+        GITHUB_WORKFLOW_REF: 'peterisdev42/scad-ai-ide/.github/workflows/release-publish.yml@refs/heads/main',
+        SCAD_MARKETPLACE_PUBLISHER: 'publisher', SCAD_MARKETPLACE_ENABLE_VSCODE: 'true',
+        ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.invalid', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fake-oidc',
+        VSCE_PAT: 'fake-pat', OVSX_PAT: 'fake-ovsx', GH_TOKEN: 'fake-gh', NODE_OPTIONS: '--invalid' }
+    const calls = []
+    const adapter = trustedVscodeProvider('/fixture', { environment: env, invoke: async (...args) => {
+        calls.push(args)
+        return { pass: true }
+    } })
+    await assert.rejects(adapter.upload('example.vsix'), /preflight/)
+    await assert.rejects(adapter.authenticate('wrong-publisher'), /context/)
+    await adapter.authenticate('publisher')
+    assert.equal(calls.length, 0)
+    await adapter.upload('example.vsix', true)
+    assert.deepEqual(calls[0][1].slice(1), ['publish', '--oidc', '--packagePath', 'example.vsix', '--pre-release'])
+    assert.equal(calls[0][2].env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'fake-oidc')
+    for (const key of ['VSCE_PAT', 'OVSX_PAT', 'GH_TOKEN', 'NODE_OPTIONS']) assert.equal(calls[0][2].env[key], undefined)
+    await assert.rejects(trustedVscodeProvider('/fixture', { environment: { ...env, GITHUB_REF_PROTECTED: 'false' } }).authenticate('publisher'), /context/)
 })
 
 test('dry-run verifies immutable handoff without reading credentials or querying markets', async t => {
@@ -396,4 +392,32 @@ test('failure to persist the uploading state prevents the request', async t => {
         syncBuiltinESMExports()
     }
     assert.equal(counts.upload, 0)
+})
+
+test('scoped plan never queries or authenticates an unselected market', async t => {
+    const input = setup(t, fixturePlan({ schemaVersion: 2, plannedMarkets: ['vscode'] }))
+    const { plan, manifest, path } = input
+    const { dependencies, counts } = mockProviders(input)
+    delete dependencies.providers.openvsx
+    const preview = await publishRelease(plan, manifest, path, { market: 'vscode', query: true }, dependencies)
+    assert.deepEqual(Object.keys(preview.remote), ['vscode'])
+    assert.equal(counts.auth, 0)
+    assert.equal(counts.upload, 0)
+    await assert.rejects(publishRelease(plan, manifest, path, { market: 'all' }, dependencies), /outside frozen Plan/)
+    const published = await publishRelease(plan, manifest, path, { ...confirmation(plan), market: 'vscode' }, dependencies)
+    assert.equal(published.state.overall, 'complete')
+    assert.equal(published.executionOverall, 'complete')
+    assert.equal(published.code, 0)
+})
+test('dual-scope plan supports sequential mock publication without rebuilding or re-uploading', async t => {
+    const input = setup(t, fixturePlan({ schemaVersion: 2, plannedMarkets: ['vscode', 'openvsx'] }))
+    const { plan, manifest, path } = input
+    const { dependencies, counts } = mockProviders(input)
+    const first = await publishRelease(plan, manifest, path, { ...confirmation(plan), market: 'vscode' }, dependencies)
+    assert.equal(first.executionOverall, 'complete')
+    assert.equal(first.state.overall, 'partial')
+    assert.equal(first.code, 0)
+    const second = await publishRelease(plan, manifest, path, { ...confirmation(plan), market: 'openvsx' }, dependencies)
+    assert.equal(second.state.overall, 'complete')
+    assert.equal(counts.upload, plan.targets.length * 2)
 })

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { assertCommit, git, readJson, requireRelease, writeJson } from '../common/io.mjs'
-import { digest, orderedTargets, validatePlan } from '../common/schema.mjs'
+import { digest, orderedTargets, validatePlan, marketScope, plannedMarkets } from '../common/schema.mjs'
 import { markets, targetNames } from '../common/target-matrix.mjs'
 import { assertMaintenance, gitTags, gitVersion, remoteFrozenPlans, repositoryFor, remoteReservation, reserveTag } from './git.mjs'
 import { githubReleaseTags, marketHistory, validateMarketHistory } from './providers.mjs'
@@ -19,35 +19,34 @@ export async function versionStatus(root, options, deps = {}) {
     const configurationMissing = !extension.publisher
     requireRelease(configurationMissing || (extension.publisher === extension.publisher.trim() && /^[a-zA-Z0-9][a-zA-Z0-9-]{0,99}$/.test(extension.publisher)), 'Invalid publisher')
     const repository = repositoryFor(root)
+    const scope = marketScope(options.market)
     let histories, occupied
     if (options.offline) {
         const fixture = readJson(options.offline)
         requireRelease(Object.keys(fixture).sort().join() === 'gitTags,openvsx,vscode' &&
             Array.isArray(fixture.gitTags) && fixture.gitTags.every(item => typeof item === 'string'), 'Invalid offline history')
-        histories = markets.map(provider => {
+        histories = scope.map(provider => {
             const versions = validateMarketHistory(fixture[provider])
             return { provider, complete: true, presence: versions.length ? 'present' : 'absent', versions }
         })
         occupied = { complete: true, versions: fixture.gitTags.map(gitVersion).filter(Boolean) }
     } else if (configurationMissing) {
-        histories = markets.map(provider => ({ provider, complete: false, presence: 'unknown', versions: [], error: 'configurationMissing' }))
+        histories = scope.map(provider => ({ provider, complete: false, presence: 'unknown', versions: [], error: 'configurationMissing' }))
         occupied = { complete: false, versions: git(root, ['tag', '--list'], 2).split('\n').map(gitVersion).filter(Boolean) }
     } else {
         const [releasesResult, tagsResult, ...marketResults] = await Promise.allSettled([
             githubReleaseTags(repository, deps.fetcher), Promise.resolve().then(() => gitTags(root)),
-            ...markets.map(market => marketHistory(market, extension, deps)),
+            ...scope.map(market => marketHistory(market, extension, deps)),
         ])
         histories = marketResults.map((item, position) => item.status === 'fulfilled' ? item.value :
-            { provider: markets[position], complete: false, presence: 'unknown', versions: [], error: 'market-query-failed' })
+            { provider: scope[position], complete: false, presence: 'unknown', versions: [], error: 'market-query-failed' })
         const tags = tagsResult.status === 'fulfilled' ? tagsResult.value : []
         const releaseTags = releasesResult.status === 'fulfilled' ? releasesResult.value : []
         occupied = { complete: tagsResult.status === 'fulfilled' && releasesResult.status === 'fulfilled',
             versions: [...releaseTags, ...tags].map(gitVersion).filter(Boolean) }
         if (occupied.complete) {
-            const tagged = new Set(tags.map(gitVersion).filter(Boolean))
-            const uncertain = inventory(histories, occupied).releases
-                .filter(item => tagged.has(item.version) && ['partial', 'conflict'].includes(item.status))
-                .map(item => item.version)
+            // Every managed reservation occupies the global version namespace, even outside this scope.
+            const uncertain = [...new Set(tags.map(gitVersion).filter(Boolean))]
             try {
                 occupied.plans = remoteFrozenPlans(officialRemote({ repository }), repository, extension, uncertain)
             } catch {
@@ -58,8 +57,8 @@ export async function versionStatus(root, options, deps = {}) {
             occupied.error = 'git-history-unavailable'
         }
     }
-    return { repository, extension, configurationMissing,
-        ...(configurationMissing && { configurationHint: 'Verify the VS Code Marketplace publisher and Open VSX namespace, then pass --publisher <verified-publisher> or configure package.json.' }),
+    return { repository, extension, configurationMissing, plannedMarkets: scope,
+        ...(configurationMissing && { configurationHint: 'Verify the selected market publisher/namespace, then pass --publisher <verified-publisher> or configure package.json.' }),
         offlineMock: Boolean(options.offline), histories, git: occupied,
         ...inventory(histories, occupied) }
 }
@@ -80,7 +79,7 @@ export function writeDraft(root, status, result, options) {
     }
     requireRelease(changeAnalysis.changeLevel === (options.change ?? 'fix'), 'Analysis and requested change level differ')
     const plan = validatePlan({
-        schemaVersion: 1, releaseId: `${status.extension.name}-v${result.version}`,
+        schemaVersion: 2, plannedMarkets: status.plannedMarkets ?? marketScope(options.market), releaseId: `${status.extension.name}-v${result.version}`,
         repository: status.repository, extension: status.extension, version: result.version, channel: result.channel,
         preRelease: result.channel === 'preview', sourceCommit: assertCommit(root, options.commit),
         tag: `v${result.version}`, targets: orderedTargets(options.target ?? targetNames),
@@ -109,6 +108,9 @@ export async function reserveVersion(root, draft, options) {
     validatePlan(draft)
     requireRelease(draft.status === 'draft-unreserved', 'Reserve requires a draft')
     const { status, offlineMock, ...plan } = draft
+    const scope = plannedMarkets(plan)
+    if (options.market !== undefined) requireRelease(marketScope(options.market).join() === scope.join(), 'Reservation market differs from frozen Plan', 4)
+    options = { ...options, market: scope.length === 2 ? 'all' : scope[0] }
     const base = { dryRun: !options.apply, releaseId: plan.releaseId, tag: plan.tag, planSha256: digest(plan),
         sourceCommit: plan.sourceCommit, offlineMock: Boolean(offlineMock) }
     if (!options.apply) return base

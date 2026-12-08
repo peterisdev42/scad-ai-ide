@@ -119,3 +119,21 @@ test('atomic annotated tag reservation has one concurrent winner and an idempote
     assert.throws(() => reserveTag(source, remote, candidates.find(candidate => candidate !== winner)), /different release plan/)
     assert.equal(git(remote, ['rev-list', '-n', '1', winner.tag]), winner.sourceCommit)
 })
+
+test('scoped version inventory preserves global reservations without querying another market', () => {
+    const version = '0.1.0'
+    const plan = fixturePlan({ version, tag: 'v'+version, releaseId: 'scad-ai-ide-v'+version, schemaVersion: 2, plannedMarkets: ['vscode'] })
+    const [history] = histories([version])
+    const result = inventory([history], { complete: true, versions: [version], plans: { [version]: plan } })
+    assert.equal(result.releases[0].markets.openvsx.presence, 'not-in-scope')
+    assert.equal(result.releases[0].status, 'occupied')
+    assert.equal(resolveVersion(result, { name: 'scad-ai-ide', channel: 'preview', change: 'fix', cycle: 'continue' }).version, '0.1.1')
+})
+test('scope is frozen into Plan digest and legacy Plans are unchanged', () => {
+    const legacy = fixturePlan()
+    const scoped = { ...legacy, schemaVersion: 2, plannedMarkets: ['vscode'] }
+    assert.equal(validatePlan(scoped), scoped)
+    assert.notEqual(digest(scoped), digest(legacy))
+    assert.throws(() => validatePlan({ ...scoped, plannedMarkets: ['openvsx', 'vscode'] }), /Unsorted/)
+    assert.throws(() => validatePlan({ ...legacy, plannedMarkets: ['vscode'] }), /schema/)
+})

@@ -2,18 +2,18 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildRelease, verifyRelease } from './build/build.mjs'
 import { GitCommandError, readJson, ReleaseError, requireRelease } from './common/io.mjs'
-import { orderedTargets, validatePlan } from './common/schema.mjs'
+import { orderedTargets, validatePlan, marketScope, plannedMarkets, executionMarkets } from './common/schema.mjs'
 import { publishRelease } from './publish/publish.mjs'
 import { providers } from './publish/providers.mjs'
 import { remoteReservation } from './version/git.mjs'
-import { extensionIdentity, officialRemote, reserveVersion, resolveCandidate, verifyVersionPlan, versionStatus, writeDraft } from './version/version.mjs'
+import { officialRemote, reserveVersion, resolveCandidate, verifyVersionPlan, versionStatus, writeDraft } from './version/version.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const string = { type: 'string' }
 const flag = { type: 'boolean' }
 const repeated = { type: 'string', multiple: true }
 const common = { help: { ...flag, short: 'h' }, json: flag }
-const identity = { publisher: string, offline: string }
+const identity = { publisher: string, offline: string, market: string }
 const resolver = { ...identity, channel: string, change: string, cycle: string, base: string, major: string, approve: flag }
 const reservation = { apply: flag, 'dry-run': flag, 'confirm-release': string }
 const publish = { ...reservation, plan: string, artifacts: string, market: string, target: repeated,
@@ -27,6 +27,10 @@ const commands = {
     build: { plan: string, target: repeated, out: string, 'allow-unreserved': flag, 'vscode-executable': string },
     verify: { plan: string, artifacts: string, 'smoke-out': string, 'vscode-executable': string },
     publish,
+    deploy: publish,
+    'deploy:vscode': publish,
+    'deploy:openvsx': publish,
+    'deploy:all': publish,
     reconcile: { plan: string, artifacts: string, market: string, target: repeated },
 }
 
@@ -39,6 +43,10 @@ const help = {
     build: 'Build the frozen source. Drafts need --allow-unreserved. Repeat --target to select a subset.',
     verify: 'Verify all artifact bytes. --smoke-out exercises this host; --vscode-executable enables install/activation.',
     publish: 'Dry-run by default. --query adds market reads. Apply requires reservation, publisher, confirmation and runtime evidence.',
+    deploy: 'Validate a frozen handoff for explicit --market. Production dispatch is not enabled.',
+    'deploy:vscode': 'Validate a VS Marketplace handoff; production dispatch is not enabled.',
+    'deploy:openvsx': 'Validate an Open VSX handoff; production dispatch is deferred.',
+    'deploy:all': 'Validate a dual-market handoff; production dispatch is deferred.',
     reconcile: 'Compare each market and target using public metadata and original VSIX hashes.',
 }
 
@@ -56,6 +64,12 @@ function argumentsFor(argv) {
     const options = Object.fromEntries(Object.entries(values).map(([key, value]) =>
         [key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value]))
     if (options.target) options.target = orderedTargets(options.target)
+    if (command.startsWith('deploy:')) {
+        const fixed = command.slice('deploy:'.length)
+        requireRelease(!options.market || options.market === fixed, 'Cannot override fixed deployment market')
+        options.market = fixed
+    }
+    if (options.market) marketScope(options.market)
     requireRelease(!(options.apply && options.dryRun), '--apply and --dry-run are mutually exclusive')
     return { command, options }
 }
@@ -65,6 +79,11 @@ async function execute(command, options) {
     if (options.help) return { command, description: help[command], options: Object.entries({ ...commands[command], ...common })
         .map(([key, spec]) => '--' + key + (spec.type === 'string' ? ' <value>' : '') + (spec.multiple ? ' (repeatable)' : '')) }
 
+    if (command === 'deploy') requireRelease(options.market, 'Deployment requires explicit --market')
+    // Until durable remote write-ahead state and OIDC are implemented, do not allow the legacy PAT uploader to bypass production gates.
+    if (options.apply && (command === 'publish' || command.startsWith('deploy'))) {
+        requireRelease(false, 'Production publishing disabled pending durable remote journal and trusted publishing', 4)
+    }
     if (['version status', 'version resolve', 'version plan'].includes(command)) {
         const status = await versionStatus(root, options)
         if (command === 'version status') return { ...status, code: status.configurationMissing ? 2 : status.complete ? 0 : 3 }
@@ -77,23 +96,25 @@ async function execute(command, options) {
     const plan = validatePlan(readJson(options.plan))
     if (command === 'version verify') {
         const source = verifyVersionPlan(root, plan, options)
-        const status = await versionStatus(root, options)
+        const scope = plannedMarkets(plan)
+        if (options.market !== undefined) requireRelease(marketScope(options.market).join() === scope.join(), 'Verification market differs from Plan', 4)
+        const status = await versionStatus(root, { ...options, market: scope.length === 2 ? 'all' : scope[0] })
         const reservation = !plan.status && !options.offline ? remoteReservation(officialRemote(plan), plan) : null
         const release = status.releases.find(item => item.version === plan.version)
         const verified = status.complete && !status.offlineMock && (plan.status ? !release : Boolean(reservation) && release?.status !== 'conflict')
         return { ...source, verified, offlineMock: status.offlineMock, marketStatus: release?.status ?? (status.complete ? 'available' : 'unknown'),
             reservation, code: verified || status.offlineMock ? 0 : status.configurationMissing ? 2 : status.complete ? 4 : 3 }
     }
-    if (command === 'version reserve') return reserveVersion(root, plan, options)
+    if (command === 'version reserve') {
+        if (options.apply) requireRelease(false, 'Production reservation disabled pending trusted publishing', 4)
+        return reserveVersion(root, plan, options)
+    }
     if (command === 'build') return buildRelease(root, plan, options.plan, options)
 
     requireRelease(options.artifacts, '--artifacts is required')
     const manifest = readJson(options.artifacts)
     if (command === 'verify') return verifyRelease(root, plan, manifest, options.artifacts, options)
-    if (options.apply) {
-        requireRelease(extensionIdentity(root, options).publisher === plan.extension.publisher,
-            'Configure the authorized publisher before applying')
-    }
+    executionMarkets(plan, options.market)
     return publishRelease(plan, manifest, options.artifacts, { ...options, query: command === 'reconcile' || options.query }, {
         providers: providers(root), verifyReservation: plan => remoteReservation(officialRemote(plan), plan),
     })
