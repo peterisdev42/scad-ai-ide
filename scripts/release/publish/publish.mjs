@@ -114,7 +114,7 @@ export async function publishRelease(plan, manifest, manifestPath, options, depe
     const scope = executionMarkets(plan, options.market)
     const planned = plannedMarkets(plan)
     // Legacy callers retain the original completion contract. New plans report both scopes.
-    const scopeReport = { plannedMarkets: planned, executionMarkets: scope, enabledMarkets: [], deferredMarkets: [...markets] }
+    const scopeReport = { plannedMarkets: planned, executionMarkets: scope, enabledMarkets: ['vscode'], deferredMarkets: ['openvsx'] }
     const { providers, verifyReservation, pause = delay } = dependencies
     if (options.apply) {
         requireRelease(!plan.status && !plan.offlineMock && options.confirmRelease === plan.releaseId,

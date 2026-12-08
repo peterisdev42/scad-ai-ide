@@ -1,10 +1,14 @@
 import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { buildRelease, verifyRelease } from './build/build.mjs'
 import { GitCommandError, readJson, ReleaseError, requireRelease } from './common/io.mjs'
 import { orderedTargets, validatePlan, marketScope, plannedMarkets, executionMarkets } from './common/schema.mjs'
 import { publishRelease } from './publish/publish.mjs'
 import { providers } from './publish/providers.mjs'
+import { stageAndDispatch, status as dispatchStatus } from './publish/remote.mjs'
+import { githubClient, productionConfig } from './publish/github-draft.mjs'
+import { attempt } from './common/io.mjs'
 import { remoteReservation } from './version/git.mjs'
 import { officialRemote, reserveVersion, resolveCandidate, verifyVersionPlan, versionStatus, writeDraft } from './version/version.mjs'
 
@@ -17,8 +21,13 @@ const identity = { publisher: string, offline: string, market: string }
 const resolver = { ...identity, channel: string, change: string, cycle: string, base: string, major: string, approve: flag }
 const reservation = { apply: flag, 'dry-run': flag, 'confirm-release': string }
 const publish = { ...reservation, plan: string, artifacts: string, market: string, target: repeated,
-    query: flag, smoke: repeated, publisher: string }
+    query: flag, smoke: repeated, publisher: string,
+    'confirm-plan-sha256': string, 'confirm-artifacts-sha256': string, 'previous-request-id': string }
 const commands = {
+    doctor: identity,
+    prepare: { ...resolver, commit: string, out: string, analysis: string, target: repeated, 'maintenance-ref': string, build: flag },
+    status: { 'release-id': string, 'request-id': string },
+    resume: publish,
     'version status': identity,
     'version resolve': resolver,
     'version plan': { ...resolver, commit: string, out: string, analysis: string, target: repeated, 'maintenance-ref': string },
@@ -35,6 +44,10 @@ const commands = {
 }
 
 const help = {
+    doctor: 'Read-only checks for toolchain and market history; does not authenticate to Marketplace.',
+    prepare: 'Create scoped local draft in --out; --build optionally builds unreserved artifacts.',
+    status: 'Read exact workflow request using --release-id and --request-id.',
+    resume: 'Reconcile locally or dispatch the same frozen handoff with explicit approval.',
     'version status': 'Read Git and both stores. --offline points to a mock history JSON.',
     'version resolve': 'Allocate a candidate for --channel stable|preview. Cycles: initial, continue, next, promote, hotfix, major.',
     'version plan': 'Write an immutable .draft.json for --commit and --out. Hotfixes need a dedicated full --maintenance-ref.',
@@ -43,8 +56,8 @@ const help = {
     build: 'Build the frozen source. Drafts need --allow-unreserved. Repeat --target to select a subset.',
     verify: 'Verify all artifact bytes. --smoke-out exercises this host; --vscode-executable enables install/activation.',
     publish: 'Dry-run by default. --query adds market reads. Apply requires reservation, publisher, confirmation and runtime evidence.',
-    deploy: 'Validate a frozen handoff for explicit --market. Production dispatch is not enabled.',
-    'deploy:vscode': 'Validate a VS Marketplace handoff; production dispatch is not enabled.',
+    deploy: 'Validate a frozen handoff for explicit --market. Apply is gated by owner configuration and protected main.',
+    'deploy:vscode': 'Validate a VS Marketplace handoff; apply requires digest confirmation and owner configuration.',
     'deploy:openvsx': 'Validate an Open VSX handoff; production dispatch is deferred.',
     'deploy:all': 'Validate a dual-market handoff; production dispatch is deferred.',
     reconcile: 'Compare each market and target using public metadata and original VSIX hashes.',
@@ -79,16 +92,27 @@ async function execute(command, options) {
     if (options.help) return { command, description: help[command], options: Object.entries({ ...commands[command], ...common })
         .map(([key, spec]) => '--' + key + (spec.type === 'string' ? ' <value>' : '') + (spec.multiple ? ' (repeatable)' : '')) }
 
-    if (command === 'deploy') requireRelease(options.market, 'Deployment requires explicit --market')
-    // Until durable remote write-ahead state and OIDC are implemented, do not allow the legacy PAT uploader to bypass production gates.
-    if (options.apply && (command === 'publish' || command.startsWith('deploy'))) {
-        requireRelease(false, 'Production publishing disabled pending durable remote journal and trusted publishing', 4)
+    if (['deploy', 'resume', 'prepare'].includes(command)) requireRelease(options.market, 'Explicit --market is required')
+    if (options.apply && command === 'publish') requireRelease(false, 'Local production publishing is disabled; use release:deploy:vscode', 4)
+    if (command === 'status') return dispatchStatus(options)
+    if (command === 'doctor') {
+        const gh = await attempt('gh', ['--version'])
+        const vsce = await attempt(process.execPath, [join(root, 'node_modules', '@vscode/vsce/vsce'), 'publish', '--help'])
+        const state = await versionStatus(root, options)
+        return { node: process.version, gh: gh.pass ? 'available' : 'missing', oidcCli: vsce.pass && vsce.stdout.includes('--oidc') ? 'available' : 'unknown',
+            marketplaceAuthorization: 'unknown', state, code: state.configurationMissing || !gh.pass || !vsce.pass || !vsce.stdout.includes('--oidc') ? 2 : state.complete ? 0 : 3 }
     }
-    if (['version status', 'version resolve', 'version plan'].includes(command)) {
+    if (['version status', 'version resolve', 'version plan', 'prepare'].includes(command)) {
         const status = await versionStatus(root, options)
         if (command === 'version status') return { ...status, code: status.configurationMissing ? 2 : status.complete ? 0 : 3 }
         const candidate = resolveCandidate(status, options)
         if (command === 'version resolve') return { ...candidate, code: candidate.status === 'recoveryRequired' ? 4 : 0 }
+        if (command === 'prepare') {
+            requireRelease(options.out, 'Prepare requires --out directory')
+            const draft = writeDraft(root, status, candidate, { ...options, out: join(options.out, 'release-plan.draft.json') })
+            if (!options.build) return draft
+            return { draft, build: await buildRelease(root, draft.plan, draft.file, { ...options, allowUnreserved: true }) }
+        }
         return writeDraft(root, status, candidate, options)
     }
 
@@ -106,7 +130,9 @@ async function execute(command, options) {
             reservation, code: verified || status.offlineMock ? 0 : status.configurationMissing ? 2 : status.complete ? 4 : 3 }
     }
     if (command === 'version reserve') {
-        if (options.apply) requireRelease(false, 'Production reservation disabled pending trusted publishing', 4)
+        if (options.apply) requireRelease(plan.schemaVersion === 2 && plannedMarkets(plan).join() === 'vscode',
+            'Phase 1 production reservation requires a Microsoft-only scoped Plan', 4)
+        if (options.apply) productionConfig(githubClient(), plan.extension.publisher)
         return reserveVersion(root, plan, options)
     }
     if (command === 'build') return buildRelease(root, plan, options.plan, options)
@@ -115,6 +141,7 @@ async function execute(command, options) {
     const manifest = readJson(options.artifacts)
     if (command === 'verify') return verifyRelease(root, plan, manifest, options.artifacts, options)
     executionMarkets(plan, options.market)
+    if (options.apply && (command.startsWith('deploy') || command === 'resume')) return stageAndDispatch(root, plan, manifest, options.artifacts, { ...options, resume: command === 'resume' })
     return publishRelease(plan, manifest, options.artifacts, { ...options, query: command === 'reconcile' || options.query }, {
         providers: providers(root), verifyReservation: plan => remoteReservation(officialRemote(plan), plan),
     })

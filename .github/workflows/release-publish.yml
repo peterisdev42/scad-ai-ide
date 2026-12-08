@@ -1,0 +1,82 @@
+name: Marketplace release
+run-name: Marketplace ${{ inputs.release_id }} ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        required: true
+        type: string
+      release_database_id:
+        required: true
+        type: string
+      freeze_asset_id:
+        required: true
+        type: string
+      freeze_sha256:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+      workflow_sha:
+        required: true
+        type: string
+      plan_sha256:
+        required: true
+        type: string
+      artifacts_sha256:
+        required: true
+        type: string
+      market:
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: scad-ai-ide-marketplace-production
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: ${{ github.repository == 'peterisdev42/scad-ai-ide' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.market == 'vscode' && github.sha == inputs.workflow_sha && vars.SCAD_MARKETPLACE_ENABLE_VSCODE == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - run: npm ci --ignore-scripts
+      - name: Validate frozen handoff without credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCAD_MARKETPLACE_PUBLISHER: ${{ vars.SCAD_MARKETPLACE_PUBLISHER }}
+          SCAD_MARKETPLACE_ENABLE_VSCODE: ${{ vars.SCAD_MARKETPLACE_ENABLE_VSCODE }}
+        run: node scripts/release/publish/remote.mjs validate
+  publish:
+    needs: validate
+    if: ${{ github.repository == 'peterisdev42/scad-ai-ide' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.market == 'vscode' && github.sha == inputs.workflow_sha && vars.SCAD_MARKETPLACE_ENABLE_VSCODE == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: marketplace-production
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - run: npm ci --ignore-scripts
+      - name: Publish verified VSIX with OIDC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCAD_MARKETPLACE_PUBLISHER: ${{ vars.SCAD_MARKETPLACE_PUBLISHER }}
+          SCAD_MARKETPLACE_ENABLE_VSCODE: ${{ vars.SCAD_MARKETPLACE_ENABLE_VSCODE }}
+        run: node scripts/release/publish/remote.mjs publish

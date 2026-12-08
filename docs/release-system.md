@@ -1,8 +1,6 @@
 # SCAD AI IDE 发布手册
 
-> **Marketplace 改造阶段（未生产就绪）**：新计划 schema 2 冻结 `plannedMarkets`，支持 `--market vscode|openvsx|all` 规划、验证及 dry-run。旧计划 schema 1 保留原始摘要、默认双市场。当前生产 `release:version:reserve --apply` 和 `release:publish/deploy --apply` 暂停，等待可信发布及远端持久化 journal 的实现和验收；下文旧 PAT 发布说明仅供历史参考，不能作为当前生产操作。未确认 Publisher，不执行真实市场写入。
->
-> 示例：`npm run release:version:plan -- --market vscode --publisher <verified-id> --channel preview --change fix --commit <SHA> --out releases/0.1.0/release-plan.draft.json`。`release:deploy:vscode`、`release:deploy:openvsx`、`release:deploy:all` 是固定市场 dry-run 别名；统一 `release:deploy` 必须显式给出 `--market`。传入同一 Plan/Manifest 和 `--dry-run`。不能扩大冻结范围。当前两个生产市场均未启用，尚未实现 OIDC、远端 staging/dispatch、跨机器 journal 和生产验收。
+> **Marketplace Phase 1（待技术及生产验收）**：新计划 schema 2 冻结 `plannedMarkets`，支持 `--market vscode|openvsx|all` 规划、验证及 dry-run。旧计划 schema 1 保留原始摘要、默认双市场。本地 PAT 发布已禁用；真实 apply 仅接受 Microsoft-only schema 2 冻结计划，经 GitHub Draft Release 中转并由受保护 main 手动工作流 OIDC 发布。Open VSX 及联合模式仅 dry-run，Phase 2 未启用。未经实际测试不得声称已生产就绪。
 
 版本管理、构建和发布可以独立执行。版本管理生成 `release-plan.draft.json`，Git annotated tag 持久化冻结 Plan 和 SHA-256，Builder 交付 VSIX 与 `release-artifacts.json`，Publisher 核验原始 VSIX 并记录逐市场、逐目标状态。
 
@@ -119,4 +117,25 @@ npm run release:reconcile -- --plan releases/0.1.0/release-plan.json \
 
 ### Trusted Publishing 认证和远端 journal 基础
 
-旧 Marketplace PAT 适配器已替换为只读 provider；本地不能直接上传。微软 OIDC adapter 只接受官方仓库、受保护 main、手动 dispatch、固定 workflow 和已确认 Publisher 的运行上下文。生产仍关闭。新增固定 target 的 create-only intent/ack/verified journal 及独立 Git ref 锚点契约，离线测试覆盖重复 intent、丢失资产和写入失败。GitHub draft 资产 transport、受保护 workflow、端到端验收尚待完成。GitHub OIDC 授权只有真实发布才可确认；本阶段不启用 Open VSX。
+旧 Marketplace PAT 适配器已替换为只读 provider；本地不能直接上传。微软 OIDC adapter 只接受官方仓库、受保护 main、手动 dispatch、固定 workflow 和已确认 Publisher 的运行上下文。生产默认关闭，由所有者配置门禁后才可执行。新增固定 target 的 create-only intent/ack/verified journal 及独立 Git ref 锚点契约，离线测试覆盖重复 intent、丢失资产和写入失败。已接入 GitHub draft 资产 transport 和受保护 workflow，真实 API 契约与端到端验收尚待完成。GitHub OIDC 授权只有真实发布才可确认；本阶段不启用 Open VSX。
+
+
+### Phase 1 生产配置与命令
+
+本节替代上面的历史 PAT 发布命令。未验收前不要启用生产变量。维护者需确认 Publisher ID（与 `package.json` 或 `--publisher` 一致），保护 `main`，建立 `marketplace-production` environment（只允许 main、设置人工审批），并保护 `refs/tags/v*` 和 `refs/tags/scad-marketplace-intent/**`，禁止删除与修改。意图锚点必须允许工作流 create-only 写入；规则需实测。GitHub Actions 的 `contents: write` 仅为 draft assets 和 intent refs；拥有管理员权限的主体仍可删除两者，不能把 GitHub draft 当不可变存储。配置仓库变量 `SCAD_MARKETPLACE_PUBLISHER` 与 `SCAD_MARKETPLACE_ENABLE_VSCODE=true`；后者默认不存在，未经审核不要设置。微软 Trusted Publishing 策略绑定 `peterisdev42/scad-ai-ide`、`release-publish.yml`、`marketplace-production`。本地 `gh auth status`；不要保存微软 PAT。
+
+```sh
+npm run release:doctor -- --market vscode --publisher <verified-id>
+npm run release:prepare -- --market vscode --publisher <verified-id> --channel preview --change fix --commit <SHA> --out releases/0.1.0
+# 明确授权后预留；用 Resolver 的真实版本替换示例
+npm run release:version:reserve -- --publisher <verified-id> --plan releases/0.1.0/release-plan.draft.json --apply --confirm-release scad-ai-ide-v0.1.0 --out releases/0.1.0/release-plan.json
+# 构建、验包、收集所有目标 smoke 后
+npm run release:deploy:vscode -- --plan releases/0.1.0/release-plan.json --artifacts releases/0.1.0/release-artifacts.json --dry-run
+# 审核 dry-run 输出的两个 canonical digest，再显式确认（可重复传 --smoke）
+npm run release:deploy:vscode -- --publisher <verified-id> --plan releases/0.1.0/release-plan.json --artifacts releases/0.1.0/release-artifacts.json --apply --confirm-release scad-ai-ide-v0.1.0 --confirm-plan-sha256 <PLAN_SHA> --confirm-artifacts-sha256 <MANIFEST_SHA> --smoke <RUNTIME_JSON>
+npm run release:status -- --release-id scad-ai-ide-v0.1.0 --request-id <REQUEST_UUID>
+```
+
+`release:resume` 接受相同的 plan/manifest/market 与确认参数，重新核对相同 draft 和工件；不重传已有意图但尚未证实的目标。只有前一次 dispatch 已结束且未完成发布，才可传入 `--previous-request-id <上次 UUID>` 显式 resume。每次 dispatch 前在同一 draft 创建唯一连续序号的请求记录；请求未知时先用原 request ID 查询，不允许重新 dispatch。当前真实执行范围为整个 Microsoft-only Plan（不支持临时 target 子集），双市场及 Open VSX apply 拒绝。`release:deploy:all` 和 `release:deploy:openvsx` 可在对应冻结范围内 dry-run。返回码 6 表示已 dispatch 或结果未知、不是发布完成。市场原始 VSIX 字节不匹配时保持阻断，不用签名重封装假设绕过。GitHub API 中转与真实 OIDC 必须在独立审核和生产授权后实测。若日志/证据中存在私人路径或凭据，staging 拒绝。工作流仅 `workflow_dispatch`，不会在 push 后自动发版。
+
+`npm run test:release:marketplace` 执行发布专项回归。专用 Marketplace Contracts CI 在 macOS 上以 `npm ci --ignore-scripts` 验证工作流所使用的依赖安装模式及 VSCE OIDC 参数，运行离线测试；不请求 OIDC 凭证，不创建 Release/Tag 或市场版本。工作流状态只有 validate 和 publish 两个 job 均成功才报告发布成功，跳过的 job 不算成功。
