@@ -2,13 +2,13 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { buildRelease, verifyRelease } from './build/build.mjs'
-import { GitCommandError, readJson, ReleaseError, requireRelease } from './common/io.mjs'
+import { attempt, GitCommandError, readJson, ReleaseError, requireRelease } from './common/io.mjs'
 import { orderedTargets, validatePlan, marketScope, plannedMarkets, executionMarkets } from './common/schema.mjs'
 import { publishRelease } from './publish/publish.mjs'
 import { providers } from './publish/providers.mjs'
 import { stageAndDispatch, status as dispatchStatus } from './publish/remote.mjs'
-import { githubClient, productionConfig } from './publish/github-draft.mjs'
-import { attempt } from './common/io.mjs'
+import { githubClient, productionConfig, verifyReleaseUnoccupied } from './publish/github-draft.mjs'
+import { assertExceptionCheckout } from './publish/production-policy.mjs'
 import { remoteReservation } from './version/git.mjs'
 import { officialRemote, reserveVersion, resolveCandidate, verifyVersionPlan, versionStatus, writeDraft } from './version/version.mjs'
 
@@ -132,8 +132,13 @@ async function execute(command, options) {
     if (command === 'version reserve') {
         if (options.apply) requireRelease(plan.schemaVersion === 2 && plannedMarkets(plan).join() === 'vscode',
             'Phase 1 production reservation requires a Microsoft-only scoped Plan', 4)
-        if (options.apply) productionConfig(githubClient(), plan.extension.publisher)
-        return reserveVersion(root, plan, options)
+        const client = options.apply ? githubClient() : undefined
+        return reserveVersion(root, plan, options, ({ creating }) => {
+            const policy = productionConfig(client, plan)
+            if (policy.mode === 'exception') assertExceptionCheckout(root, plan, policy.workflowCommit)
+            if (creating) verifyReleaseUnoccupied(client, plan.tag)
+            return policy
+        })
     }
     if (command === 'build') return buildRelease(root, plan, options.plan, options)
 

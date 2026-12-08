@@ -62,14 +62,18 @@ test('local provider denies writes and OIDC provider checks context and isolates
         await assert.rejects(provider.authenticate('publisher'), /disabled/)
         await assert.rejects(provider.upload('example.vsix'), /disabled/)
     }
+    const workflowCommit = 'a'.repeat(40)
+    const plan = fixturePlan()
+    plan.extension.publisher = 'publisher'
     const env = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'peterisdev42/scad-ai-ide',
         GITHUB_REF: 'refs/heads/main', GITHUB_REF_PROTECTED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+        GITHUB_SHA: workflowCommit, GITHUB_WORKFLOW_SHA: workflowCommit,
         GITHUB_WORKFLOW_REF: 'peterisdev42/scad-ai-ide/.github/workflows/release-publish.yml@refs/heads/main',
         SCAD_MARKETPLACE_PUBLISHER: 'publisher', SCAD_MARKETPLACE_ENABLE_VSCODE: 'true',
         ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.invalid', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fake-oidc',
         VSCE_PAT: 'fake-pat', OVSX_PAT: 'fake-ovsx', GH_TOKEN: 'fake-gh', NODE_OPTIONS: '--invalid' }
     const calls = []
-    const adapter = trustedVscodeProvider('/fixture', { environment: env, invoke: async (...args) => {
+    const adapter = trustedVscodeProvider('/fixture', { plan, workflowCommit, environment: env, invoke: async (...args) => {
         calls.push(args)
         return { pass: true }
     } })
@@ -79,9 +83,11 @@ test('local provider denies writes and OIDC provider checks context and isolates
     assert.equal(calls.length, 0)
     await adapter.upload('example.vsix', true)
     assert.deepEqual(calls[0][1].slice(1), ['publish', '--oidc', '--packagePath', 'example.vsix', '--pre-release'])
+    assert.equal(calls[0][2].env.GITHUB_ACTIONS, 'true')
     assert.equal(calls[0][2].env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'fake-oidc')
     for (const key of ['VSCE_PAT', 'OVSX_PAT', 'GH_TOKEN', 'NODE_OPTIONS']) assert.equal(calls[0][2].env[key], undefined)
-    await assert.rejects(trustedVscodeProvider('/fixture', { environment: { ...env, GITHUB_REF_PROTECTED: 'false' } }).authenticate('publisher'), /context/)
+    await assert.rejects(trustedVscodeProvider('/fixture', { plan, workflowCommit,
+        environment: { ...env, GITHUB_REF_PROTECTED: 'false' } }).authenticate('publisher'), /exception/)
 })
 
 test('dry-run verifies immutable handoff without reading credentials or querying markets', async t => {

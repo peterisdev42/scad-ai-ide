@@ -12,7 +12,8 @@ import { remoteReservation, repositoryFor } from '../version/git.mjs'
 import { compareMarket, queryMarket, verifyRuntime } from './publish.mjs'
 import { trustedVscodeProvider } from './providers.mjs'
 import { journal, journalNames } from './journal.mjs'
-import { githubClient, repository, safeId, safeName, isHash, findDraft, draftBackend, productionConfig, dispatch, requestStatus } from './github-draft.mjs'
+import { githubClient, repository, safeId, safeName, isHash, findDraft, draftBackend, mainBranch, productionConfig, verifyTagObject, dispatch, requestStatus } from './github-draft.mjs'
+import { assertExceptionCheckout, workflowIdentity, workflowPolicy } from './production-policy.mjs'
 
 const freezeName = 'marketplace-freeze.json'
 const planName = 'release-plan.json'
@@ -90,6 +91,7 @@ export function validateInputs(inputs) {
 
 const dispatchPattern = /^marketplace-dispatch-[0-9]{6}\.json$/
 const dispatchName = sequence => 'marketplace-dispatch-' + String(sequence).padStart(6, '0') + '.json'
+const runClaimName = requestId => 'marketplace-run-' + requestId + '.json'
 
 export function dispatchRecords(backend, expected) {
     const names = backend.list().map(item => item.name).filter(name => dispatchPattern.test(name)).sort()
@@ -125,8 +127,16 @@ export async function stageAndDispatch(project, plan, manifest, manifestPath, op
         'Configure the verified Publisher and official repository', 4)
     await verifyArtifactSet(plan, manifest, manifestPath)
     verifyRuntime(manifest, options.smoke)
-    const workflowSha = productionConfig(client, plan.extension.publisher)
+    const policy = productionConfig(client, plan)
+    const workflowSha = policy.workflowCommit
+    if (policy.mode === 'exception') assertExceptionCheckout(project, plan, workflowSha)
     const reservation = exactReservation(plan)
+    const guard = () => {
+        if (policy.mode !== 'exception') return
+        const current = productionConfig(client, plan)
+        requireRelease(current.workflowCommit === workflowSha && current.mode === policy.mode, 'Production policy changed during staging', 4)
+        verifyTagObject(client, plan.tag, reservation.tagObject)
+    }
     const files = new Map([[planName, cleanJson(plan)], [manifestName, cleanJson(manifest)]])
     for (const item of manifest.artifacts) {
         const bytes = readVsix(join(dirname(resolve(manifestPath)), item.file))
@@ -146,10 +156,11 @@ export async function stageAndDispatch(project, plan, manifest, manifestPath, op
         for (const [name, bytes] of files) if (/^runtime-[0-9]+\.json$/.test(name)) {
             const path = join(temp, name); writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' }); localSmoke.push(path)
         }
-        verifyRuntime(manifest, localSmoke)
+        verifyRuntime(manifest, localSmoke, { requireNativeReports: policy.mode === 'exception' })
     } finally { rmSync(temp, { recursive: true, force: true }) }
+    guard()
     const release = findDraft(client, plan, { create: true })
-    const backend = draftBackend(client, release.id, plan)
+    const backend = draftBackend(client, release.id, plan, guard)
     const prior = backend.get(freezeName)
     const base = { schemaVersion: 1, releaseId: plan.releaseId, releaseDatabaseId: release.id, repository,
         planSha256: digest(plan), artifactsSha256: digest(manifest), tagObject: reservation.tagObject }
@@ -191,7 +202,7 @@ export async function stageAndDispatch(project, plan, manifest, manifestPath, op
             'Existing dispatch record: use release:resume with the last --previous-request-id', 4)
         for (const old of previous) {
             const state = requestStatus(client, old.release_id, old.request_id)
-            requireRelease(state.status === 'completed' && !state.publicationVerified,
+            requireRelease(state.status === 'completed' && state.sha === old.workflow_sha && !state.publicationVerified,
                 'Previous dispatch is active, unconfirmed or already completed successfully', 4)
         }
     } else {
@@ -199,7 +210,20 @@ export async function stageAndDispatch(project, plan, manifest, manifestPath, op
     }
     // One immutable, contiguous sequence slot per request. Competing staging processes
     // cannot both claim the same slot. Ambiguous dispatch outcomes are never replayed.
-    backend.create(dispatchName(previous.length + 1), cleanJson({ schemaVersion: 1, inputs }))
+    const requestName = dispatchName(previous.length + 1)
+    const requestBytes = cleanJson({ schemaVersion: 1, inputs })
+    try { backend.create(requestName, requestBytes) } catch {
+        return { requestId, releaseId: plan.releaseId, status: 'dispatch-record-write-unconfirmed', code: 6,
+            guidance: 'Do not dispatch. Inspect whether the original request record was created.' }
+    }
+    try {
+        guard()
+        requireRelease(backend.read(requestName)?.equals(requestBytes) && backend.read(freezeName)?.equals(cleanJson(descriptor)),
+            'Durable request or freeze changed before dispatch', 4)
+    } catch {
+        return { requestId, releaseId: plan.releaseId, status: 'durable-request-not-dispatched', code: 6,
+            guidance: 'Final dispatch checks failed. Keep the durable request and do not redispatch.' }
+    }
     try { dispatch(client, inputs) } catch {
         return { requestId, releaseId: plan.releaseId, status: 'dispatch-outcome-unconfirmed', code: 6,
             guidance: 'Query release:status using this request ID; do not blindly redispatch.' }
@@ -214,19 +238,9 @@ export function status(options, client = githubClient()) {
     return requestStatus(client, options.releaseId, options.requestId)
 }
 
-function workflowContext(env, inputs) {
-    requireRelease(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repository &&
-        env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' &&
-        env.GITHUB_REF_PROTECTED === 'true' && env.GITHUB_SHA === inputs.workflow_sha &&
-        env.GITHUB_WORKFLOW_SHA === inputs.workflow_sha &&
-        env.GITHUB_WORKFLOW_REF === repository + '/.github/workflows/release-publish.yml@refs/heads/main' &&
-        env.SCAD_MARKETPLACE_ENABLE_VSCODE === 'true' && env.SCAD_MARKETPLACE_PUBLISHER,
-    'Unexpected workflow context or disabled production publishing', 4)
-}
-
-async function remoteRun(mode, env = process.env, client = githubClient()) {
+async function remoteRun(mode, env = process.env, client = githubClient({ readOnly: mode === 'validate' })) {
     const inputs = validateInputs(readJson(env.GITHUB_EVENT_PATH).inputs)
-    workflowContext(env, inputs)
+    workflowIdentity(env, inputs.workflow_sha, env.SCAD_MARKETPLACE_PUBLISHER)
     // Bootstrap by release ID and asset ID, then validate the exact draft against the Plan.
     const releaseId = Number(inputs.release_database_id)
     const release = client.api('repos/' + repository + '/releases/' + releaseId)
@@ -252,6 +266,9 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
             writeFileSync(join(temp, record.name), bytes, { mode: 0o400, flag: 'wx' })
         }
         const plan = checkedPlan(parse(readSmall(join(temp, planName))))
+        const policy = workflowPolicy(env, plan, inputs.workflow_sha)
+        if (policy === 'exception') requireRelease(env.GITHUB_RUN_ATTEMPT === '1' && /^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? ''),
+            'Exception requires the first attempt of a GitHub run', 4)
         const manifestPath = join(temp, manifestName)
         const manifest = parse(readSmall(manifestPath))
         validateArtifacts(manifest, plan)
@@ -260,7 +277,7 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
             plan.tag === release.tag_name && plan.preRelease === release.prerelease, 'Frozen release identity mismatch', 4)
         requireRelease(exactReservation(plan).tagObject === descriptor.tagObject, 'Remote reservation changed', 4)
         git(root, ['merge-base', '--is-ancestor', plan.sourceCommit, env.GITHUB_SHA], 4)
-        const backend = draftBackend(client, releaseId, plan)
+        const backend = draftBackend(client, releaseId, plan, () => guard())
         const smokeNames = descriptor.files.map(item => item.name).filter(name => /^runtime-[1-9][0-9]*\.json$/.test(name))
         const names = new Set([planName, manifestName, ...manifest.artifacts.map(item => item.file), ...smokeNames])
         requireRelease(names.size === descriptor.files.length && descriptor.files.every(item => names.has(item.name)),
@@ -270,11 +287,25 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
         })])
         const binding = { ...inputs }; delete binding.request_id; delete binding.workflow_sha
         const requests = dispatchRecords(backend, binding)
-        requireRelease(requests.some(item => canonical(item) === canonical(inputs)), 'Dispatch has no exact durable request record', 4)
+        requireRelease(requests.length && canonical(requests.at(-1)) === canonical(inputs), 'Dispatch has no current exact durable request record', 4)
+        for (const request of requests) allowed.add(runClaimName(request.request_id))
+        const claimName = runClaimName(inputs.request_id)
+        if (policy === 'exception') requireRelease(!backend.get(claimName), 'Dispatch already claimed by a GitHub run', 4)
+        const requestName = dispatchName(requests.length)
+        function guard() {
+            if (policy !== 'exception') return
+            workflowPolicy(env, plan, inputs.workflow_sha)
+            const branch = mainBranch(client)
+            requireRelease(branch.protected === false && branch.commit.sha === inputs.workflow_sha, 'Main changed during exception release', 4)
+            verifyTagObject(client, plan.tag, descriptor.tagObject)
+            const currentFreeze = backend.get(freezeName)
+            requireRelease(currentFreeze?.id === freezeItem.id && backend.download(currentFreeze).equals(freezeBytes) &&
+                backend.read(requestName)?.equals(cleanJson({ schemaVersion: 1, inputs })), 'Freeze or request changed during release', 4)
+        }
         requireRelease(backend.list().every(item => allowed.has(item.name) || dispatchPattern.test(item.name)), 'Unexpected draft assets', 4)
         await verifyArtifactSet(plan, manifest, manifestPath)
-        verifyRuntime(manifest, smokeNames.map(name => join(temp, name)))
-        const provider = trustedVscodeProvider(root, { environment: env })
+        verifyRuntime(manifest, smokeNames.map(name => join(temp, name)), { requireNativeReports: policy === 'exception' })
+        const provider = trustedVscodeProvider(root, { plan, workflowCommit: inputs.workflow_sha, environment: env })
         const history = await queryMarket(provider, plan)
         const cells = []
         for (const artifact of manifest.artifacts) {
@@ -285,7 +316,10 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
                 !(observed.status === 'missing' && state.intent), 'Market or journal conflict; manual reconciliation required', 4)
             cells.push({ artifact, entry, state, observed })
         }
-        if (mode === 'validate') return { status: 'validated', releaseId: plan.releaseId, requestId: inputs.request_id, code: 0 }
+        guard()
+        const audit = { policy, protectedRef: env.GITHUB_REF_PROTECTED === 'true' }
+        if (mode === 'validate') return { status: 'validated', releaseId: plan.releaseId, requestId: inputs.request_id, ...audit, code: 0 }
+        if (policy === 'exception') backend.create(claimName, cleanJson({ schemaVersion: 1, runId: env.GITHUB_RUN_ID, inputs }))
         await provider.authenticate(plan.extension.publisher)
         const completed = []
         for (const { artifact, entry } of cells) {
@@ -302,11 +336,15 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
             const bytes = readVsix(path)
             requireRelease(bytes.length === artifact.sizeBytes && sha256(bytes) === artifact.sha256, 'Artifact changed before upload', 4)
             await entry.claim()
+            guard()
+            console.log(JSON.stringify({ event: 'vscode-publish-invocation', target: artifact.target, requestId: inputs.request_id }))
             let acknowledged = false
             try { await provider.upload(path, plan.preRelease); acknowledged = true } catch { /* Outcome is unknown; never retry. */ }
+            console.log(JSON.stringify({ event: acknowledged ? 'vscode-publish-acknowledged' : 'vscode-publish-outcome-unknown',
+                target: artifact.target, requestId: inputs.request_id }))
             if (acknowledged) await entry.acknowledge()
             let result
-            for (const wait of [0, 2000, 5000, 10000]) {
+            for (const wait of [0, 2000, 5000, 10000, 20000, 30000, 60000]) {
                 if (wait) await delay(wait)
                 result = await compareMarket(provider, plan, artifact, await queryMarket(provider, plan))
                 if (['present-matching', 'conflict'].includes(result.status)) break
@@ -315,7 +353,7 @@ async function remoteRun(mode, env = process.env, client = githubClient()) {
             await entry.verify()
             completed.push(artifact.target)
         }
-        return { status: 'marketplace-verified', releaseId: plan.releaseId, requestId: inputs.request_id, targets: completed, code: 0 }
+        return { status: 'marketplace-verified', releaseId: plan.releaseId, requestId: inputs.request_id, targets: completed, ...audit, code: 0 }
     } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 

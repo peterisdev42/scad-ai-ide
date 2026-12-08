@@ -1,0 +1,179 @@
+name: Microsoft 0.1.0 native runtime evidence
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      plan_sha256:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency: scad-ai-ide-runtime-0.1.0
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+  EXPECTED_PLAN: ${{ inputs.plan_sha256 }}
+jobs:
+  build:
+    if: ${{ github.repository == 'peterisdev42/scad-ai-ide' && github.ref == 'refs/heads/main' && github.sha == inputs.source_sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, target: darwin-arm64 }
+          - { runner: macos-26-intel, target: darwin-x64 }
+          - { runner: ubuntu-22.04, target: linux-x64 }
+          - { runner: windows-2022, target: win32-x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      VSIX_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Build reserved target and record build identity
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          npm ci --ignore-scripts --no-audit --no-fund
+          git fetch --no-tags origin refs/tags/v0.1.0
+          test "$(git cat-file -t FETCH_HEAD)" = tag
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          mkdir -p built
+          git cat-file tag FETCH_HEAD | sed '1,/^$/d' | sed '1,2d' > built/release-plan.json
+          node scripts/release/runtime-0.1.0.mjs plan built/release-plan.json
+          git submodule update --init -- sources/openscad-LSP
+          {
+            node --version
+            npm --version
+            rustc -vV
+            cargo --version
+            git rev-parse FETCH_HEAD
+            git rev-parse HEAD:sources/openscad-LSP
+            git hash-object package-lock.json
+            git -C sources/openscad-LSP hash-object Cargo.lock
+          } > "built/toolchain-$VSIX_TARGET.txt"
+          npm run --silent release:build -- --plan built/release-plan.json --target "$VSIX_TARGET" --json > "built/$VSIX_TARGET.json"
+      - name: Encrypt build outputs for transfer
+        env:
+          SCAD_RUNTIME_HANDOFF_KEY: ${{ secrets.SCAD_PREVIEW_010_RUNTIME_HANDOFF_KEY }}
+        run: |
+          tar -czf build.tar.gz -C built .
+          node scripts/release/runtime-0.1.0.mjs seal build.tar.gz "build-$VSIX_TARGET.enc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: build-${{ matrix.target }}
+          path: build-${{ matrix.target }}.enc
+          if-no-files-found: error
+          retention-days: 7
+  assemble:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: build-*
+          path: encrypted
+          merge-multiple: true
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Assemble and verify the entire Manifest
+        env:
+          SCAD_RUNTIME_HANDOFF_KEY: ${{ secrets.SCAD_PREVIEW_010_RUNTIME_HANDOFF_KEY }}
+        run: |
+          mkdir -p built receipts
+          for target in darwin-arm64 darwin-x64 linux-x64 win32-x64; do
+            node scripts/release/runtime-0.1.0.mjs open "encrypted/build-$target.enc" "$target.tar.gz"
+            mkdir "$target"
+            tar -xzf "$target.tar.gz" -C "$target"
+            test -f built/release-plan.json || cp "$target/release-plan.json" built/
+            cmp built/release-plan.json "$target/release-plan.json"
+            cp "$target/scad-ai-ide-0.1.0-$target.vsix" built/
+            cp "$target/$target.json" "$target/toolchain-$target.txt" receipts/
+          done
+          node scripts/release/runtime-0.1.0.mjs plan built/release-plan.json
+          node scripts/release/runtime-0.1.0.mjs assemble built receipts
+          npm run release:verify -- --plan built/release-plan.json --artifacts built/release-artifacts.json --json
+          tar -czf all.tar.gz built receipts
+          node scripts/release/runtime-0.1.0.mjs seal all.tar.gz all.enc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: frozen-vsix
+          path: all.enc
+          if-no-files-found: error
+          retention-days: 7
+  runtime:
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, target: darwin-arm64 }
+          - { runner: macos-26-intel, target: darwin-x64 }
+          - { runner: ubuntu-22.04, target: linux-x64 }
+          - { runner: windows-2022, target: win32-x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      VSIX_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: frozen-vsix
+      - name: Install validation dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Decrypt the frozen artifact set
+        env:
+          SCAD_RUNTIME_HANDOFF_KEY: ${{ secrets.SCAD_PREVIEW_010_RUNTIME_HANDOFF_KEY }}
+        run: |
+          node scripts/release/runtime-0.1.0.mjs open all.enc all.tar.gz
+          tar -xzf all.tar.gz
+      - name: Install Linux Extension Host prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libopengl0 xvfb xauth
+          ldd --version | head -n 1
+      - name: Verify the installed VSIX and extension activation natively
+        run: |
+          node scripts/release/runtime-0.1.0.mjs plan built/release-plan.json
+          mkdir evidence
+          launcher=()
+          if [[ "$RUNNER_OS" == Linux ]]; then launcher=(xvfb-run -a); fi
+          code="$("${launcher[@]}" node scripts/release/runtime-0.1.0.mjs code-path "$VSIX_TARGET" built "evidence/identity-$VSIX_TARGET.json")"
+          "${launcher[@]}" npm run release:verify -- --plan built/release-plan.json --artifacts built/release-artifacts.json \
+            --vscode-executable "$code" --smoke-out "evidence/runtime-$VSIX_TARGET.json" --json
+      - name: Encrypt native runtime reports for transfer
+        env:
+          SCAD_RUNTIME_HANDOFF_KEY: ${{ secrets.SCAD_PREVIEW_010_RUNTIME_HANDOFF_KEY }}
+        run: |
+          tar -czf runtime.tar.gz -C evidence .
+          node scripts/release/runtime-0.1.0.mjs seal runtime.tar.gz "runtime-$VSIX_TARGET.enc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: runtime-${{ matrix.target }}
+          path: runtime-${{ matrix.target }}.enc
+          if-no-files-found: error
+          retention-days: 7

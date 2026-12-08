@@ -90,13 +90,15 @@ function overall(state, scope = markets, targets) {
     return 'pending'
 }
 
-export function verifyRuntime(manifest, paths = []) {
+export function verifyRuntime(manifest, paths = [], { requireNativeReports = false } = {}) {
     const expected = digest(manifest)
     const evidence = paths.map(path => validate('smoke', readJson(path)))
     requireRelease(evidence.every(item => item.artifactsSha256 === expected), 'Smoke evidence refers to a different Manifest', 4)
     for (const artifact of manifest.artifacts) {
-        const attestations = [artifact.validation, ...evidence.flatMap(item => item.targets).filter(item =>
-            item.target === artifact.target && item.sha256 === artifact.sha256)]
+        const [platform, arch] = artifact.target.split('-')
+        const reports = evidence.flatMap(item => item.targets).filter(item => item.target === artifact.target &&
+            item.sha256 === artifact.sha256 && (!requireNativeReports || item.machine.startsWith(`${platform} ${arch} `)))
+        const attestations = requireNativeReports ? reports : [artifact.validation, ...reports]
         requireRelease(attestations.some(record => ['compile', 'binary-header', 'cli-smoke', 'lsp-stdio', 'vsix-install']
             .every(check => record?.[check] === 'pass')), `Missing successful target runtime evidence: ${artifact.target}`, 2)
     }

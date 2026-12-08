@@ -3,21 +3,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonical, requireRelease, sha256 } from '../common/io.mjs'
+import { exceptionVariable, isCommit, productionPolicy, repository, workflow, workflowPath } from './production-policy.mjs'
 
-export const repository = 'peterisdev42/scad-ai-ide'
-export const workflow = 'release-publish.yml'
+export { repository } from './production-policy.mjs'
 const base = 'repos/' + repository
 const maxBytes = 128 * 1024 * 1024
 export const safeId = value => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 export const safeName = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,179}$/.test(value) && !value.includes('..')
 export const isHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 
-export function githubClient({ environment = process.env, invoke = spawnSync } = {}) {
+export function githubClient({ environment = process.env, invoke = spawnSync, readOnly = false } = {}) {
     const env = Object.fromEntries(['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'TMPDIR', 'TMP', 'TEMP',
         'LANG', 'LC_ALL', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']
         .filter(key => environment[key] !== undefined).map(key => [key, environment[key]]))
     Object.assign(env, { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1' })
-    function api(endpoint, { method = 'GET', data, file, binary = false, limit = maxBytes } = {}) {
+    function api(endpoint, { method = 'GET', data, file, binary = false, limit = maxBytes, allowMissing = false } = {}) {
+        requireRelease(!readOnly || (method === 'GET' && data === undefined && file === undefined),
+            'Workflow validation permits only read-only GitHub API operations', 4)
         requireRelease(endpoint.startsWith(base + '/') || endpoint === base ||
             endpoint.startsWith('https://uploads.github.com/' + base + '/releases/'),
         'Unexpected GitHub API endpoint', 4)
@@ -28,7 +30,9 @@ export function githubClient({ environment = process.env, invoke = spawnSync } =
         if (file !== undefined) args.push('--input', file, '-H', 'Content-Type: application/octet-stream')
         const result = invoke('gh', args, { env, input: data === undefined ? undefined : canonical(data),
             timeout: 180_000, maxBuffer: limit + 64 * 1024, stdio: ['pipe', 'pipe', 'pipe'] })
-        requireRelease(result.status === 0, 'GitHub API operation failed or outcome is unconfirmed', 3)
+        const http = /\(HTTP ([0-9]{3})\)\s*$/.exec(String(result.stderr))?.[1]
+        if (allowMissing && result.status === 1 && http === '404') return null
+        requireRelease(result.status === 0, 'GitHub API ' + method + (http ? ' returned HTTP ' + http : ' operation failed or outcome is unconfirmed'), 3)
         const bytes = Buffer.from(result.stdout ?? '')
         requireRelease(bytes.length <= limit, 'GitHub response too large', 4)
         if (binary) return bytes
@@ -68,7 +72,12 @@ export function findDraft(client, plan, { create = false } = {}) {
     return releaseRecord(client, item?.id, plan)
 }
 
-export function draftBackend(client, releaseId, plan) {
+export function verifyReleaseUnoccupied(client, tag) {
+    requireRelease(!client.list(base + '/releases').some(item => item.tag_name === tag),
+        'A GitHub Release or private draft already occupies this version', 4)
+}
+
+export function draftBackend(client, releaseId, plan, beforeWrite = () => {}) {
     const assetPath = base + '/releases/' + releaseId + '/assets'
     function listAssets() {
         releaseRecord(client, releaseId, plan)
@@ -100,6 +109,7 @@ export function draftBackend(client, releaseId, plan) {
         try {
             const path = join(temp, name)
             writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+            beforeWrite()
             const item = client.api('https://uploads.github.com/' + base + '/releases/' + releaseId +
                 '/assets?name=' + encodeURIComponent(name), { method: 'POST', file: path })
             const actual = get(name)
@@ -118,6 +128,7 @@ export function draftBackend(client, releaseId, plan) {
     }
     function createAnchor(ref, sha) {
         requireRelease(!anchor(ref) && sha === plan.sourceCommit, 'Intent reference already exists or has wrong source', 4)
+        beforeWrite()
         const result = client.api(base + '/git/refs', { method: 'POST', data: { ref, sha } })
         requireRelease(result?.ref === ref && result.object?.sha === sha && anchor(ref) === sha,
             'Intent reference creation not confirmed', 4)
@@ -126,15 +137,29 @@ export function draftBackend(client, releaseId, plan) {
         read: name => { const item = get(name); return item ? download(item) : null } }
 }
 
-export function productionConfig(client, publisher) {
+export function verifyTagObject(client, tag, expectedObject) {
+    const ref = client.api(base + '/git/ref/tags/' + tag)
+    requireRelease(ref?.ref === 'refs/tags/' + tag && ref.object?.type === 'tag' && ref.object.sha === expectedObject,
+        'Remote annotated reservation changed', 4)
+}
+
+export function mainBranch(client) {
     const branch = client.api(base + '/branches/main')
-    requireRelease(branch?.protected === true && /^[0-9a-f]{40}$/.test(branch.commit?.sha), 'Protect main before staging production', 4)
+    requireRelease(typeof branch?.protected === 'boolean' && isCommit(branch.commit?.sha), 'Unable to verify main branch state', 4)
+    return branch
+}
+
+export function productionConfig(client, plan) {
+    const branch = mainBranch(client)
+    const workflowCommit = branch.commit.sha
+    const rawException = branch.protected ? undefined : client.api(base + '/actions/variables/' + exceptionVariable, { allowMissing: true })?.value
+    const mode = productionPolicy({ protectedRef: branch.protected, rawException, plan, workflowCommit })
     const setting = name => client.api(base + '/actions/variables/' + name)?.value
     requireRelease(setting('SCAD_MARKETPLACE_ENABLE_VSCODE') === 'true' &&
-        setting('SCAD_MARKETPLACE_PUBLISHER') === publisher, 'Owner must configure production Publisher and enablement', 4)
+        setting('SCAD_MARKETPLACE_PUBLISHER') === plan.extension.publisher, 'Owner must configure production Publisher and enablement', 4)
     const wf = client.api(base + '/actions/workflows/' + workflow)
-    requireRelease(wf?.state === 'active' && wf.path === '.github/workflows/' + workflow, 'Publishing workflow is not active', 4)
-    return branch.commit.sha
+    requireRelease(wf?.state === 'active' && wf.path === workflowPath, 'Publishing workflow is not active', 4)
+    return { workflowCommit, protectedRef: branch.protected, mode }
 }
 
 export function dispatch(client, inputs) {

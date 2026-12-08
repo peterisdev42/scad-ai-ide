@@ -104,7 +104,7 @@ export function verifyVersionPlan(root, plan, options) {
 
 export const officialRemote = plan => `https://github.com/${plan.repository}.git`
 
-export async function reserveVersion(root, draft, options) {
+export async function reserveVersion(root, draft, options, productionPreflight = () => {}) {
     validatePlan(draft)
     requireRelease(draft.status === 'draft-unreserved', 'Reserve requires a draft')
     const { status, offlineMock, ...plan } = draft
@@ -119,6 +119,7 @@ export async function reserveVersion(root, draft, options) {
     verifyVersionPlan(root, draft, options)
     requireRelease(extensionIdentity(root, options).publisher === plan.extension.publisher,
         'Configure the authorized publisher before reserving')
+    const policy = productionPreflight({ creating: false })
     const remote = officialRemote(plan)
     let reserved = remoteReservation(remote, plan)
     if (!reserved) {
@@ -129,6 +130,11 @@ export async function reserveVersion(root, draft, options) {
         if (plan.maintenanceTag) {
             requireRelease(current.releases.some(item => item.version === plan.maintenanceTag.slice(1) && item.status === 'occupied'),
                 'Stable hotfix base is not a completed release', 4)
+        }
+        const currentPolicy = productionPreflight({ creating: true })
+        if (policy?.mode === 'exception') {
+            requireRelease(currentPolicy.workflowCommit === policy.workflowCommit && currentPolicy.mode === policy.mode,
+                'Production policy changed before reserving', 4)
         }
         reserved = reserveTag(root, git(root, ['remote', 'get-url', 'origin'], 2), plan)
     }
