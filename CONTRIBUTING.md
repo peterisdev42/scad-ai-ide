@@ -37,7 +37,7 @@ snippets/                OpenSCAD 补全片段
 scripts/                 构建、浏览器测试、性能测试和同步工具
   helpers/               浏览器测试共享夹具
   preview-sync/          手动双向同步实现、配置、测试和说明
-sources/                 三个独立管理的 Git 子模块
+sources/                 独立管理的 LSP Git 子模块
 .preview-sync/           受版本控制的同步基线和内容对象
 examples/                手工验收与用户示例
 docs/                    现行功能、架构、安全边界与验证指南
@@ -79,7 +79,7 @@ docs/                    现行功能、架构、安全边界与验证指南
 
 不要修改第三方源码或重新初始化同步基线来消除差异。Preview 同步必须显式运行 `npm run preview:sync -- status`、`to-ide` 或 `to-preview`；完整边界与冲突处理见 [同步说明](scripts/preview-sync/README.md)。删除同步树里的文件会保留为待同步差异，不应手工更新基线来隐藏它。
 
-常规 VSIX 打包通过 `vscode:prepublish` 构建宿主 LSP。正式发布通过冻结 Plan 和 `npm run release:build` 分平台构建、暂存并验包。版本管理、双市场命令和恢复步骤见 [发布手册](docs/release-system.md)。检查 `.vscodeignore` 时保留 LICENSE、原始第三方声明、Webview、WASM、worker 和 `server/<platform>-<arch>/`。
+常规 VSIX 打包通过 `vscode:prepublish` 构建宿主 LSP。正式发布通过冻结 Plan 和 `npm run release:build` 分平台构建、暂存并验包。本地生成 VSIX 使用 `npm run package:vsix -- --version <版本> --publisher <实际 Publisher ID>`；GitHub Release 自动构建与手动市场上传见 [发布手册](docs/release-system.md)。检查 `.vscodeignore` 时保留 LICENSE、原始第三方声明、Webview、WASM、worker 和 `server/<platform>-<arch>/`。
 
 
 ## GUI 与 Agent 业务能力对等
@@ -89,7 +89,3 @@ docs/                    现行功能、架构、安全边界与验证指南
 按 [AI 能力架构指南](docs/ai-feature-architecture.md) 添加类型化能力声明。在 `src/core/capabilities/gui-actions.json` 为每个 GUI 业务动作提供 capability 和符合其输入 schema 的 examples，运行 `npm run generate:agents` 更新 [生成的对等表](docs/gui-agent-parity.md)。`check:agents` 拒绝未分类 GUI 动作、无 Agent 参数契约、无效 schema 和过期生成物。业务测试还必须验证实际服务调用与后置状态；模型能否正确发现/选择工具必须单独验收。GUI 发起的任务也必须可以经共享服务取消。删除、授权、Workspace Trust、受管目录限制与缓存脱敏规则在两种入口保持一致。
 
 CAD 诊断开发需在功能分支进行，`npm run check:cad:branch` 验证分支。使用 `test:cad:unit`、`test:cad:real` 和 `test:cad:host` 验证诊断服务、真实官方 CLI 和隔离的 Extension Host。按 [CAD 收尾台账](docs/cad/acceptance-closeout.md#统一验收顺序) 运行 `test:cad:closeout -- baseline`。真实模型与人工交互使用 [CAD 手动验收清单](docs/cad/manual-acceptance.md)。
-
-## Contributor licensing
-
-For the current contributor agreement, privacy notice, signing instructions and maintainer activation procedure, see the [isolated CLA branch](https://github.com/peterisdev42/scad-ai-ide/tree/cla). Do not submit a signing declaration until the Project Owner has expressly opened signing for the approved immutable version and applicable preconditions have been met.

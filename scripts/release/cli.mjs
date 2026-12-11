@@ -93,7 +93,7 @@ async function execute(command, options) {
         .map(([key, spec]) => '--' + key + (spec.type === 'string' ? ' <value>' : '') + (spec.multiple ? ' (repeatable)' : '')) }
 
     if (['deploy', 'resume', 'prepare'].includes(command)) requireRelease(options.market, 'Explicit --market is required')
-    if (options.apply && command === 'publish') requireRelease(false, 'Local production publishing is disabled; use release:deploy:vscode', 4)
+    if (options.apply) requireRelease(false, 'Automatic Marketplace publishing and reservation are disabled; use GitHub Release and manual Marketplace upload', 4)
     if (command === 'status') return dispatchStatus(options)
     if (command === 'doctor') {
         const gh = await attempt('gh', ['--version'])

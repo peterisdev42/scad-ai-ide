@@ -10,7 +10,7 @@ SCAD AI IDE brings OpenSCAD language tooling, interactive 3D preview, runtime an
 
 [Website](https://peterisdev42.github.io/scad-ai-ide/) · [Why SCAD AI IDE](https://peterisdev42.github.io/scad-ai-ide/#comparison) · [For beginners](https://peterisdev42.github.io/scad-ai-ide/#audiences) · [For AI agents](https://peterisdev42.github.io/scad-ai-ide/#agent-integration) · [Getting started](https://peterisdev42.github.io/scad-ai-ide/#getting-started) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
-> **Project status — active development.** Core IDE workflows are implemented and can be run from source, but this is **not yet a general-availability release**. There is no official GitHub Release installer or Marketplace distribution. End-to-end Agent, real-host and cross-platform acceptance is still in progress. See [validation and known limitations](#validation-and-known-limitations).
+> **Project status — active development.** Core IDE workflows are implemented and can be run from source, but this is **not yet a general-availability release**. Published VSIX packages, when available, are distributed via [GitHub Releases](https://github.com/peterisdev42/scad-ai-ide/releases); Marketplace uploads are manual. End-to-end Agent, real-host and cross-platform acceptance is still in progress. See [validation and known limitations](#validation-and-known-limitations).
 
 ## What works today
 
@@ -103,7 +103,7 @@ The repository contains unit, VS Code Extension Host, browser/UI, native CLI and
 - **Agent CAD acceptance:** deterministic features are implemented, but strict dirty-buffer workflows, real interactive spatial feedback, some stable-host focus behavior, the default Agent harness and remaining platform/stress tests have not all passed final gates. See [current progress](docs/cad/overall-progress.md) and [manual acceptance](docs/cad/manual-acceptance.md).
 - **Customizer Agent acceptance:** deterministic authoring and safety checks have evidence; some model-driven expression/answer-accuracy scenarios and additional platform combinations remain partial. See [closeout](docs/customizer/closeout-report.md).
 - **Preview/export:** Fast CSG and per-part colors remain experimental; rendering and export support vary by CLI build and mode. Printability screening is **not** a printability certification.
-- **Distribution:** no official Release installer or Marketplace entry exists yet. Cross-platform release readiness has not been signed off.
+- **Distribution:** see [GitHub Releases](https://github.com/peterisdev42/scad-ai-ide/releases) for available VSIX packages. Cross-platform release readiness requires the release workflow and separate real-model acceptance.
 
 If a workflow reports `UNRESOLVED` or a tool is unavailable, treat that as a limitation—not as a successful CAD verification.
 
