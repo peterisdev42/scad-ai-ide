@@ -36,7 +36,6 @@ const help = {
     'version verify': 'Validate identity, source, reservation (when present) and conflicts.',
     build: 'Build the frozen source. Drafts need --allow-unreserved. Repeat --target to select a subset.',
     verify: 'Verify all artifact bytes. --smoke-out exercises this host; --vscode-executable enables install/activation.',
-,
     reconcile: 'Compare each market and target using public metadata and original VSIX hashes.',
 }
 

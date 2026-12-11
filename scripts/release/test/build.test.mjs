@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -56,10 +57,21 @@ test('staging verifies the receipt, does not invoke build commands, and preserve
     assert.deepEqual(calls, [['run', 'build:lsp'], ['run', 'package']])
 })
 
+test('release CLI parses and exposes only supported commands', () => {
+    const syntax = spawnSync(process.execPath, ['--check', 'scripts/release/cli.mjs'], { encoding: 'utf8' })
+    assert.equal(syntax.status, 0, syntax.stderr)
+    const result = spawnSync(process.execPath, ['scripts/release/cli.mjs', '--help'], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    const { commands } = JSON.parse(result.stdout)
+    assert.ok(commands.includes('build') && commands.includes('verify') && commands.includes('reconcile'))
+    assert.ok(!commands.some(command => /^(publish|deploy|resume|version reserve)(:|$)/.test(command)))
+})
+
 test('invalid targets are rejected before opening any plan or spawning a tool', async () => {
     for (const target of ['win32-arm64', 'win32-x64; id', '../linux-x64']) {
         const result = await attempt(process.execPath, ['scripts/release/cli.mjs', 'build', '--target', target, '--json'])
         assert.equal(result.pass, false)
+        assert.ok(result.stdout.trim(), 'Release CLI returned no structured error; check CLI startup and syntax')
         assert.equal(JSON.parse(result.stdout).code, 2)
         assert.match(JSON.parse(result.stdout).error, /target/)
     }
