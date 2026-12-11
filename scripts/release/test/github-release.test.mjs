@@ -31,3 +31,23 @@ test('assembly requires every native target, matching plan and successful runtim
     receipts[target].artifacts[0].validation['vsix-install'] = 'not-run'
     assert.throws(() => assembleManifest(plan, receipts))
 })
+
+test('package-only assembly records skipped runtime checks but rejects failures and missing build evidence', () => {
+    const plan = makePlan(input)
+    const receipts = Object.fromEntries(targetNames.map(target => [target, {
+        status: 'partial', planSha256: digest(plan), artifacts: [{
+            target, file: artifactFilename(plan, target), lspTriple: targets[target].triple,
+            sha256: 'a'.repeat(64), lspSha256: 'b'.repeat(64), sizeBytes: 1, verified: true,
+            validation: { compile: 'pass', 'binary-header': 'pass', 'cli-smoke': 'not-run', 'lsp-stdio': 'not-run',
+                'vsix-install': 'not-run', machine: 'test', reason: 'Package-only release; runtime validation belongs to CI' },
+        }],
+    }]))
+    assert.equal(assembleManifest(plan, receipts, { packageOnly: true }).artifacts.length, 4)
+    assert.throws(() => assembleManifest(plan, receipts))
+    const validation = receipts[targetNames[0]].artifacts[0].validation
+    validation['vsix-install'] = 'fail'
+    assert.throws(() => assembleManifest(plan, receipts, { packageOnly: true }))
+    validation['vsix-install'] = 'not-run'
+    validation.compile = 'fail'
+    assert.throws(() => assembleManifest(plan, receipts, { packageOnly: true }))
+})

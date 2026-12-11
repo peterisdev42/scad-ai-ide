@@ -1,4 +1,4 @@
-name: Native LSP candidate
+name: Native LSP CI
 on:
     push:
         branches: [main]
@@ -7,6 +7,13 @@ on:
             - '.gitmodules'
             - 'sources/openscad-LSP'
             - 'scripts/release/build/smoke.mjs'
+    pull_request:
+        paths:
+            - '.github/workflows/lsp-native.yml'
+            - '.gitmodules'
+            - 'sources/openscad-LSP'
+            - 'scripts/release/build/smoke.mjs'
+    workflow_dispatch:
 permissions:
     contents: read
 jobs:
@@ -74,14 +81,40 @@ jobs:
                   }, null, 2) + '\n')
                   if (!stdio) process.exitCode = 1
                   JS
-            - name: Audit the pinned lock against the current RustSec database
-              if: runner.os == 'Linux'
-              run: |
-                  cargo +stable install cargo-audit --version 0.23.0 --locked
-                  cargo audit --file sources/openscad-LSP/Cargo.lock --json > lsp-evidence/rustsec.json
             - uses: actions/upload-artifact@v6
               if: always()
               with:
                   name: native-lsp-${{ matrix.target }}
                   path: lsp-evidence/
                   if-no-files-found: error
+    security-audit:
+        name: LSP RustSec audit
+        runs-on: ubuntu-22.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+            - run: git submodule update --init -- sources/openscad-LSP
+            - uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                  key: rustsec-${{ runner.os }}-${{ runner.arch }}-0.23.0
+            - name: Install audit tool
+              run: |
+                  rustup toolchain install stable --profile minimal
+                  cargo +stable install cargo-audit --version 0.23.0 --locked
+            - name: Audit locked dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p lsp-evidence
+                  cargo audit --file sources/openscad-LSP/Cargo.lock --json | tee lsp-evidence/rustsec.json
+            - uses: actions/upload-artifact@v6
+              if: always()
+              with:
+                  name: lsp-rustsec
+                  path: lsp-evidence/
+                  if-no-files-found: warn

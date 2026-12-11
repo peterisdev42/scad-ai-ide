@@ -1,5 +1,4 @@
-name: Deploy product website
-
+name: Website
 on:
   push:
     branches: [main]
@@ -14,24 +13,42 @@ on:
       - 'package-lock.json'
       - 'tsconfig.webview.json'
       - '.github/workflows/pages.yml'
+      - 'src/test/preview/threeMfAppearance.test.ts'
+      - 'README.md'
+      - 'docs/marketing/**'
+      - 'docs/agent-capability-catalog.md'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'tools/pages-workbench/**'
+      - 'syntaxes/openscad.tmLanguage.json'
+      - 'src/features/preview/**'
+      - 'src/test/preview/threeMfAppearance.test.ts'
+      - 'src/core/**'
+      - 'package-lock.json'
+      - 'tsconfig.webview.json'
+      - 'README.md'
+      - 'docs/marketing/**'
+      - 'docs/agent-capability-catalog.md'
+      - 'package.json'
+      - 'docs/marketing/product-claims.json'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
-
 permissions:
-  actions: read
   contents: read
-  pages: write
-  id-token: write
-
 concurrency:
-  group: github-pages
+  group: github-pages-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
-  deploy:
+  build:
+    name: Build and validate website
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +60,8 @@ jobs:
           cache: npm
       - name: Install locked build dependencies
         run: npm ci --ignore-scripts
+      - name: Test shared 3MF studio appearance
+        run: node --import tsx --test src/test/preview/threeMfAppearance.test.ts
       - name: Install isolated Workbench dependencies
         run: npm install --prefix tools/pages-workbench --ignore-scripts --no-audit --no-fund
       - name: Install OpenSCAD for source preview generation
@@ -80,6 +99,13 @@ jobs:
         run: PAGES_ROOT=.build/pages node --test site/website.browser.test.mjs
       - name: Verify real Workbench startup, refresh and Preview before deployment
         run: PAGES_ROOT=.build/pages node --test site/demo/browser.test.mjs
+      - name: Upload generated Workbench dependency lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-workbench-lock
+          path: tools/pages-workbench/package-lock.json
+          if-no-files-found: ignore
       - name: Upload browser diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -88,12 +114,29 @@ jobs:
           path: site-demo-*.png
           if-no-files-found: ignore
       - name: Configure Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
       - name: Upload website
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: upload
         uses: actions/upload-pages-artifact@v4
         with:
           path: .build/pages
+  deploy:
+    name: Deploy validated website
+    if: github.repository == 'peterisdev42/scad-ai-ide' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       # Upload finalization can precede artifact-list visibility. Gate deployment
       # on this run's exact artifact, not just any artifact with the same name.
       - name: Wait for Pages artifact availability
@@ -101,7 +144,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
           if [[ ! "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
             echo "::error::Pages upload did not return a valid artifact ID."

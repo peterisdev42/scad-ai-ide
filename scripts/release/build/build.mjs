@@ -151,7 +151,7 @@ async function buildTarget(root, stage, output, plan, target, options) {
     const requireMigratedLegal = Object.keys(submoduleCommits).length === 1
     overlayHook(root, stage)
     const engine = injectVersion(stage, plan)
-    const env = { ...process.env, npm_config_cache: join(root, '.release-work/npm-cache') }
+    const env = { ...process.env }
     for (const key of ['SCAD_RELEASE_STAGING', 'SCAD_RELEASE_RECEIPT', 'VSCE_PAT', 'OVSX_PAT']) delete env[key]
     const command = { cwd: stage, env, log: true }
     runNpm(['ci', '--no-audit', '--no-fund'], command)
@@ -161,7 +161,7 @@ async function buildTarget(root, stage, output, plan, target, options) {
     const config = targets[target]
     const binary = join(cargoOut, config.triple, 'release', config.executable)
     verifyBinary(readFileSync(binary), target)
-    runNpm(['run', 'package'], command)
+    runNpm(['run', options.packageOnly ? 'package:bundle' : 'package'], command)
     const executable = join(stage, lspPath(target))
     mkdirSync(dirname(executable), { recursive: true })
     copyFileSync(binary, executable)
@@ -178,7 +178,7 @@ async function buildTarget(root, stage, output, plan, target, options) {
         engine, requireMigratedLegal, sourceAsset: asset => readFileSync(join(stage, asset)),
     })
     const validation = await smokeTarget({ root: join(stage, '.release-work/smoke'), executable, target,
-        vscode: options.vscodeExecutable, vsix: output, plan })
+        vscode: options.vscodeExecutable, vsix: output, plan, packageOnly: options.packageOnly })
     return { item: { target, file: artifactFilename(plan, target), lspTriple: config.triple, ...checked, validation }, submoduleCommits }
 }
 

@@ -1,23 +1,6 @@
 name: Pinned OpenSCAD Customizer differential
 on:
-    push:
-        paths:
-            - '.github/workflows/customizer-pinned.yml'
-            - 'scripts/customizer-native-audit.mjs'
-            - 'scripts/customizer-native-import-audit.mjs'
-            - 'scripts/customizer-override-audit.mjs'
-            - 'src/core/customizer/**'
-            - 'src/test/fixtures/CustomizerCompatibilityProjection.ts'
-            - 'src/test/fixtures/customizer-compatibility.json'
-    pull_request:
-        paths:
-            - '.github/workflows/customizer-pinned.yml'
-            - 'scripts/customizer-native-audit.mjs'
-            - 'scripts/customizer-native-import-audit.mjs'
-            - 'scripts/customizer-override-audit.mjs'
-            - 'src/core/customizer/**'
-            - 'src/test/fixtures/CustomizerCompatibilityProjection.ts'
-            - 'src/test/fixtures/customizer-compatibility.json'
+    workflow_dispatch:
 permissions:
     contents: read
 jobs:

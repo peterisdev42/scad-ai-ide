@@ -13,6 +13,7 @@ on:
         required: true
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: github-release-${{ inputs.version }}
   cancel-in-progress: false
@@ -25,14 +26,31 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
+      - name: Require successful validation for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml runtime-ci.yml lsp-native.yml package-ci.yml; do
+            result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f branch=main -f per_page=100 --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.created_at) | last | if . == null then "absent" else (.conclusion // "not-completed") end')"
+            if [[ "$result" == success ]]; then
+              echo "$workflow: passed"
+            elif [[ "$workflow" != ci.yml && "$result" == absent ]]; then
+              echo "$workflow: not triggered for this commit"
+            else
+              echo "::error::$workflow for $GITHUB_SHA is $result. Complete the applicable validation before publishing."
+              exit 1
+            fi
+          done
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.13.0'
+          cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run test:package
       - run: npm run package:plan -- --version "$RELEASE_VERSION" --publisher "$RELEASE_PUBLISHER" --out releases/plan
       - name: Reject occupied version
         env:
@@ -49,53 +67,9 @@ jobs:
           if-no-files-found: error
   build:
     needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-latest, target: darwin-arm64 }
-          - { runner: macos-26-intel, target: darwin-x64 }
-          - { runner: ubuntu-22.04, target: linux-x64 }
-          - { runner: windows-2022, target: win32-x64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    env:
-      VSIX_TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: '1.100.1'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24.13.0'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: release-plan
-          path: releases/plan
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - name: Linux Extension Host prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libopengl0 xvfb xauth
-      - name: Build and test target VSIX
-        run: |
-          launcher=()
-          if [[ "$RUNNER_OS" == Linux ]]; then launcher=(xvfb-run -a); fi
-          code="$("${launcher[@]}" node --input-type=module -e 'import { downloadAndUnzipVSCode, SilentReporter } from "@vscode/test-electron"; console.log(await downloadAndUnzipVSCode({version:"1.149.0",reporter:new SilentReporter()}))')"
-          "${launcher[@]}" npm run package:target -- --plan releases/plan/release-plan.json --out releases/native --target "$VSIX_TARGET" --vscode-executable "$code"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: native-${{ matrix.target }}
-          path: |
-            releases/native/*.vsix
-            releases/native/${{ matrix.target }}.json
-          if-no-files-found: error
+    uses: ./.github/workflows/vsix-build.yml
+    with:
+      runtime_smoke: false
   assemble:
     needs: build
     runs-on: macos-latest
@@ -107,6 +81,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.13.0'
+          cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -117,7 +92,7 @@ jobs:
           pattern: native-*
           path: releases/final
           merge-multiple: true
-      - run: npm run package:assemble -- --plan releases/final/release-plan.json --out releases/final
+      - run: npm run package:assemble -- --plan releases/final/release-plan.json --out releases/final --package-only
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-release

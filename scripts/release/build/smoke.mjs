@@ -126,11 +126,15 @@ exports.run = async () => {
     return result
 }
 
-export async function smokeTarget({ root, executable, target, vscode, vsix, plan }) {
+export async function smokeTarget({ root, executable, target, vscode, vsix, plan, packageOnly = false }) {
     const validation = {
         compile: 'pass', 'binary-header': 'pass', 'cli-smoke': 'not-run', 'lsp-stdio': 'not-run',
         'vsix-install': 'not-run', machine: `${platform()} ${arch()} ${release()}`,
         reason: 'Target does not match this host',
+    }
+    if (packageOnly) {
+        validation.reason = 'Package-only release; runtime validation belongs to CI'
+        return validation
     }
     if (target !== hostTarget) return validation
     const [version, help] = await Promise.all([attempt(executable, ['--version']), attempt(executable, ['--help'])])

@@ -26,7 +26,7 @@ export function makePlan({ manifest, version, publisher, sourceCommit, targets }
     })
 }
 
-export function assembleManifest(plan, receipts) {
+export function assembleManifest(plan, receipts, { packageOnly = false } = {}) {
     validatePlan(plan)
     const artifacts = plan.targets.map(target => {
         const result = receipts[target]
@@ -34,8 +34,12 @@ export function assembleManifest(plan, receipts) {
             result.artifacts?.length === 1 && result.artifacts[0].target === target,
         'Missing or mismatched native build receipt: ' + target, 5)
         const item = result.artifacts[0]
-        for (const key of ['compile', 'binary-header', 'cli-smoke', 'lsp-stdio', 'vsix-install']) {
-            requireRelease(item.validation?.[key] === 'pass', 'Native validation not passed: ' + target + ' ' + key, 5)
+        for (const key of ['compile', 'binary-header']) {
+            requireRelease(item.validation?.[key] === 'pass', 'Native build not passed: ' + target + ' ' + key, 5)
+        }
+        for (const key of ['cli-smoke', 'lsp-stdio', 'vsix-install']) {
+            const expected = packageOnly ? 'not-run' : 'pass'
+            requireRelease(item.validation?.[key] === expected, 'Unexpected runtime validation: ' + target + ' ' + key, 5)
         }
         return item
     })
@@ -48,16 +52,20 @@ async function main() {
     const { values: options } = parseArgs({ args, options: {
         version: { type: 'string' }, publisher: { type: 'string' }, out: { type: 'string' },
         target: { type: 'string' }, plan: { type: 'string' }, 'vscode-executable': { type: 'string' },
+        'package-only': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
     }, strict: true })
     if (options.help) {
         console.log('local --version X.Y.Z --publisher ID [--out DIR] [--vscode-executable PATH]\n' +
             'plan --version X.Y.Z --publisher ID --out DIR\n' +
-            'build --plan FILE --target TARGET --out DIR --vscode-executable PATH\n' +
-            'assemble --plan FILE --out DIR')
+            'build --plan FILE --target TARGET --out DIR (--vscode-executable PATH | --package-only)\n' +
+            'assemble --plan FILE --out DIR [--package-only]')
         return
     }
     requireRelease(['local', 'plan', 'build', 'assemble'].includes(command), 'Unknown packaging command')
+    const packageOnly = options['package-only'] === true
+    requireRelease(!packageOnly || ['build', 'assemble'].includes(command), '--package-only is only for build and assemble')
+    requireRelease(!packageOnly || !options['vscode-executable'], '--package-only cannot be combined with --vscode-executable')
     const sourceCommit = git(root, ['rev-parse', 'HEAD'])
     if (command === 'local' || command === 'plan') {
         requireRelease(options.version && options.publisher, '--version and --publisher are required')
@@ -82,15 +90,15 @@ async function main() {
         'Expected the current source commit and complete native target matrix')
     const out = resolve(options.out)
     if (command === 'build') {
-        requireRelease(options.target === hostTarget && options['vscode-executable'], 'Native target and VS Code executable are required')
+        requireRelease(options.target === hostTarget && (packageOnly || options['vscode-executable']), 'Native target and explicit validation mode are required')
         const result = await buildRelease(root, plan, options.plan, { out, allowUnreserved: true,
-            target: [hostTarget], vscodeExecutable: options['vscode-executable'] })
-        requireRelease(result.code === 0 && result.artifacts[0].validation['vsix-install'] === 'pass', 'Native smoke failed', 5)
+            target: [hostTarget], vscodeExecutable: options['vscode-executable'], packageOnly })
+        requireRelease(result.code === 0 && result.artifacts[0].validation['vsix-install'] === (packageOnly ? 'not-run' : 'pass'), 'Native build or smoke failed', 5)
         writeJson(join(out, hostTarget + '.json'), { ...result, planSha256: digest(plan) }, { immutable: true })
         return
     }
     const receipts = Object.fromEntries(plan.targets.map(target => [target, readJson(join(out, target + '.json'))]))
-    const manifest = assembleManifest(plan, receipts)
+    const manifest = assembleManifest(plan, receipts, { packageOnly })
     const manifestPath = join(out, 'release-artifacts.json')
     writeJson(manifestPath, manifest, { immutable: true })
     await verifyRelease(root, plan, manifest, manifestPath, {})
