@@ -4338,6 +4338,7 @@
         "test:preview-exporter": "node --import tsx --test src/test/preview/exporter.test.ts",
         "test:preview-gpu": "node --test scripts/prepared-preview-gpu.test.mjs",
         "test:preview-sync": "node --test scripts/preview-sync/engine.test.mjs",
+        "test:package": "node --test scripts/release/test/build.test.mjs scripts/release/test/github-release.test.mjs",
         "test:release": "node --test scripts/release/test/*.test.mjs",
         "test:release:marketplace": "node --test scripts/release/test/publish.test.mjs scripts/release/test/journal.test.mjs scripts/release/test/remote.test.mjs scripts/release/test/version.test.mjs",
         "test:review": "node esbuild.js && node --import tsx --test src/test/review/*.test.ts",

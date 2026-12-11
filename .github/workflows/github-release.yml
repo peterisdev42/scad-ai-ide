@@ -32,13 +32,14 @@ jobs:
         with:
           node-version: '24.13.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run test:release
+      - run: npm run test:package
       - run: npm run package:plan -- --version "$RELEASE_VERSION" --publisher "$RELEASE_PUBLISHER" --out releases/plan
       - name: Reject occupied version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -z "$(git ls-remote --tags origin "refs/tags/v$RELEASE_VERSION")"
+          existing_tag="$(git ls-remote --tags origin "refs/tags/v$RELEASE_VERSION")"
+          test -z "$existing_tag"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags"
           if grep -Fxq "v$RELEASE_VERSION" "$RUNNER_TEMP/release-tags"; then exit 1; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

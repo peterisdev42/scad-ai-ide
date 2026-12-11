@@ -18,8 +18,8 @@ jobs:
                   node-version: '24'
                   cache: npm
             - run: npm ci
-            - name: Release contracts and recovery tests
-              run: npm run test:release
+            - name: VSIX packaging contracts
+              run: npm run test:package
             - run: npm run test:preview-sync
             - run: npm run test:agents:manifest
             - run: npm run check:agents
