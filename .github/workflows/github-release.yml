@@ -32,12 +32,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for workflow in ci.yml runtime-ci.yml lsp-native.yml package-ci.yml; do
+          for workflow in ci.yml native-ci.yml; do
             result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f branch=main -f per_page=100 --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.created_at) | last | if . == null then "absent" else (.conclusion // "not-completed") end')"
             if [[ "$result" == success ]]; then
               echo "$workflow: passed"
-            elif [[ "$workflow" != ci.yml && "$result" == absent ]]; then
-              echo "$workflow: not triggered for this commit"
             else
               echo "::error::$workflow for $GITHUB_SHA is $result. Complete the applicable validation before publishing."
               exit 1

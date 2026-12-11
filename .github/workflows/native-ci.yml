@@ -1,0 +1,221 @@
+name: Native CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'resources/**'
+      - 'syntaxes/**'
+      - 'skills/**'
+      - 'scripts/**'
+      - 'sources/openscad-LSP'
+      - '.gitmodules'
+      - '.vscodeignore'
+      - 'package*.json'
+      - 'esbuild.js'
+      - '.github/workflows/native-ci.yml'
+      - '.github/workflows/vsix-build.yml'
+  workflow_dispatch:
+    inputs:
+      pinned_customizer:
+        description: Also run the historical exact-upstream Customizer differential
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: native-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  stdio:
+      name: LSP ${{ matrix.target }}
+      strategy:
+          fail-fast: false
+          matrix:
+              include:
+                  - { runner: macos-26, target: aarch64-apple-darwin, binary: openscad-lsp }
+                  - { runner: macos-26-intel, target: x86_64-apple-darwin, binary: openscad-lsp }
+                  - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, binary: openscad-lsp }
+                  - { runner: windows-2022, target: x86_64-pc-windows-msvc, binary: openscad-lsp.exe }
+      runs-on: ${{ matrix.runner }}
+      timeout-minutes: 35
+      defaults:
+          run:
+              shell: bash
+      env:
+          LSP_TARGET: ${{ matrix.target }}
+          LSP_BINARY_NAME: ${{ matrix.binary }}
+      steps:
+          - uses: actions/checkout@v5
+            with:
+                persist-credentials: false
+          - uses: actions/setup-node@v4
+            with:
+                node-version: '24'
+          - name: Build the pinned LSP on its native target
+            run: |
+                git submodule update --init -- sources/openscad-LSP
+                test "$(git -C sources/openscad-LSP rev-parse HEAD)" = "$(git rev-parse HEAD:sources/openscad-LSP)"
+                rustup toolchain install stable --profile minimal
+                test "$(rustc +stable -vV | sed -n 's/^host: //p' | tr -d '\r')" = "$LSP_TARGET"
+                cargo +stable test --manifest-path sources/openscad-LSP/Cargo.toml --locked --target "$LSP_TARGET"
+                cargo +stable build --manifest-path sources/openscad-LSP/Cargo.toml --release --locked --target "$LSP_TARGET"
+          - name: Run native stdio and record build identity
+            run: |
+                mkdir -p lsp-evidence
+                binary="sources/openscad-LSP/target/$LSP_TARGET/release/$LSP_BINARY_NAME"
+                cp "$binary" lsp-evidence/
+                export LSP_GITLINK="$(git rev-parse HEAD:sources/openscad-LSP)"
+                node --input-type=module - "$binary" <<'JS'
+                import { createHash } from 'node:crypto'
+                import { readFileSync, writeFileSync } from 'node:fs'
+                import { arch, platform, release } from 'node:os'
+                import { resolve } from 'node:path'
+                import { stdioSmoke } from './scripts/release/build/smoke.mjs'
+
+                const binary = resolve(process.argv[2])
+                const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex')
+                const stdio = await stdioSmoke(binary)
+                writeFileSync('lsp-evidence/receipt.json', JSON.stringify({
+                    ideCommit: process.env.GITHUB_SHA,
+                    lspCommit: process.env.LSP_GITLINK,
+                    lockSha256: sha256('sources/openscad-LSP/Cargo.lock'),
+                    binarySha256: sha256(binary),
+                    target: process.env.LSP_TARGET,
+                    platform: platform(),
+                    arch: arch(),
+                    osVersion: release(),
+                    stdio,
+                    protocol: ["initialize", "textDocument/didOpen", "textDocument/didChange",
+                        "textDocument/publishDiagnostics", "shutdown", "exit"],
+                }, null, 2) + '\n')
+                if (!stdio) process.exitCode = 1
+                JS
+          - uses: actions/upload-artifact@v6
+            if: always()
+            with:
+                name: native-lsp-${{ matrix.target }}
+                path: lsp-evidence/
+                if-no-files-found: error
+  security-audit:
+      name: LSP RustSec audit
+      runs-on: ubuntu-22.04
+      timeout-minutes: 20
+      steps:
+          - uses: actions/checkout@v5
+            with:
+                persist-credentials: false
+          - run: git submodule update --init -- sources/openscad-LSP
+          - uses: actions/cache@v4
+            with:
+                path: |
+                    ~/.cargo/registry
+                    ~/.cargo/git
+                key: rustsec-${{ runner.os }}-${{ runner.arch }}-0.23.0
+          - name: Install audit tool
+            run: |
+                rustup toolchain install stable --profile minimal
+                cargo +stable install cargo-audit --version 0.23.0 --locked
+          - name: Audit locked dependencies
+            shell: bash
+            run: |
+                set -euo pipefail
+                mkdir -p lsp-evidence
+                cargo audit --file sources/openscad-LSP/Cargo.lock --json | tee lsp-evidence/rustsec.json
+          - uses: actions/upload-artifact@v6
+            if: always()
+            with:
+                name: lsp-rustsec
+                path: lsp-evidence/
+                if-no-files-found: warn
+  plan:
+    name: Prepare non-distributable VSIX test plan
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Create non-distributable test plan
+        shell: bash
+        run: |
+          publisher="$(node -p 'require("./package.json").publisher || "scad-ci"')"
+          npm run package:plan -- --version 0.1.0 --publisher "$publisher" --out releases/plan
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-plan
+          path: releases/plan/release-plan.json
+          if-no-files-found: error
+  build:
+    name: Installed VSIX validation
+    needs: plan
+    uses: ./.github/workflows/vsix-build.yml
+    with:
+      runtime_smoke: true
+  pinned-linux:
+    name: Optional pinned upstream Customizer differential
+    if: github.event_name == 'workflow_dispatch' && inputs.pinned_customizer
+      runs-on: ubuntu-24.04
+      timeout-minutes: 45
+      env:
+          REFERENCE_OPENSCAD_SHA: bcf45a22caa954ca56ca287994cb6dbc368c67b2
+      steps:
+          - uses: actions/checkout@v4
+          - uses: actions/setup-node@v4
+            with:
+                node-version: '24'
+                cache: npm
+          - run: npm ci
+          - run: npm run compile-tests
+          - name: Checkout exact upstream source and submodules
+            uses: actions/checkout@v4
+            with:
+                repository: openscad/openscad
+                ref: bcf45a22caa954ca56ca287994cb6dbc368c67b2
+                path: .build/pinned-openscad-source
+                submodules: recursive
+                persist-credentials: false
+          - name: Install native build dependencies
+            run: |
+                sudo apt-get update
+                sudo apt-get install -y build-essential cmake ninja-build pkg-config flex bison gettext libboost-program-options-dev libboost-regex-dev libcgal-dev libdouble-conversion-dev libeigen3-dev libfontconfig-dev libfreetype-dev libglib2.0-dev libgmp-dev libharfbuzz-dev libmpfr-dev libtbb-dev libxml2-dev libzip-dev
+                dpkg-query -W cmake g++ flex bison libcgal-dev libboost-program-options-dev libtbb-dev > .build/pinned-native-environment.txt
+          - name: Build exact pinned CLI with geometry kernels
+            run: |
+                test "$(git -C .build/pinned-openscad-source rev-parse HEAD)" = "$REFERENCE_OPENSCAD_SHA"
+                git -C .build/pinned-openscad-source submodule status --recursive > .build/pinned-native-submodules.txt
+                cmake -S .build/pinned-openscad-source -B .build/pinned-openscad-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEADLESS=ON -DNULLGL=ON -DENABLE_CGAL=ON -DENABLE_MANIFOLD=ON -DEXPERIMENTAL=ON -DENABLE_TESTS=OFF -DUSE_MIMALLOC=OFF -DENABLE_CAIRO=OFF -DENABLE_HIDAPI=OFF -DENABLE_SPNAV=OFF -DENABLE_GAMEPAD=OFF -DCMAKE_REQUIRE_FIND_PACKAGE_Lib3MF=OFF
+                cmake --build .build/pinned-openscad-build --parallel 2
+                install -D .build/pinned-openscad-build/openscad .build/pinned-runtime/bin/openscad
+                cp .build/pinned-openscad-build/CMakeCache.txt .build/pinned-native-CMakeCache.txt
+          - name: Record build identity and executable hash
+            run: |
+                node --input-type=module <<'JS'
+                import { readFileSync, writeFileSync } from 'node:fs';
+                import { createHash } from 'node:crypto';
+                const binary = '.build/pinned-runtime/bin/openscad';
+                writeFileSync('.build/pinned-runtime/build-info.json', JSON.stringify({ commit: process.env.REFERENCE_OPENSCAD_SHA, target: 'linux-x64', headless: true, nullgl: true, cgal: true, manifold: true, experimental: true, sha256: createHash('sha256').update(readFileSync(binary)).digest('hex'), scope: 'Exact pinned CLI build; not the pinned Qt GUI or a cross-platform executable' }, null, 2) + '\n');
+                JS
+          - name: Execute pinned schema differential
+            run: node scripts/customizer-native-audit.mjs .build/pinned-runtime/bin/openscad .build/pinned-native.json --strict
+          - name: Execute pinned import probes
+            run: node scripts/customizer-native-import-audit.mjs .build/pinned-runtime/bin/openscad .build/pinned-native-import.json
+          - name: Execute pinned ADR12 differential
+            run: node scripts/customizer-override-audit.mjs .build/pinned-runtime/bin/openscad .build/pinned-native-override.json
+          - uses: actions/upload-artifact@v4
+            if: always()
+            with:
+                name: pinned-customizer-linux
+                if-no-files-found: error
+                include-hidden-files: true
+                path: |
+                    .build/pinned-native*.json
+                    .build/pinned-native*.txt
+                    .build/pinned-runtime/build-info.json
+                    .build/pinned-runtime/bin/openscad
