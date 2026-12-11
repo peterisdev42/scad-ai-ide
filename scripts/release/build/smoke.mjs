@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { arch, release, platform, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -57,6 +57,23 @@ export async function stdioSmoke(executable) {
         })
         send({ id: 1, method: 'initialize', params: { processId: process.pid, rootUri: pathToFileURL(tmpdir()).href, capabilities: {} } })
     })
+}
+
+// macOS Unix-domain socket addresses are limited to 103 bytes. VS Code
+// creates several IPC sockets under its user-data directory. A deeply nested
+// checkout (or a long TMPDIR) can exhaust the budget before activation starts.
+export function withVsixSmokeRoot(root, action, host = platform()) {
+    if (host !== 'darwin') return action(root)
+    const scratch = mkdtempSync('/tmp/scad-vsix-')
+    try {
+        const canonical = realpathSync(scratch)
+        if (Buffer.byteLength(join(canonical, 'profile')) > 60) {
+            throw new Error('VS Code smoke profile path leaves insufficient IPC socket space')
+        }
+        return action(canonical)
+    } finally {
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
 }
 
 function vsixSmoke(root, vscode, vsix, plan, target) {
@@ -123,9 +140,11 @@ export async function smokeTarget({ root, executable, target, vscode, vsix, plan
     validation.reason = vscode ? '' : 'No VS Code executable supplied'
     if (vscode) {
         try {
-            const result = vsixSmoke(root, vscode, vsix, plan, target)
-            // The extension host must write its own activation result.
-            validation['vsix-install'] = readFileSync(result, 'utf8') === 'activated' ? 'pass' : 'fail'
+            validation['vsix-install'] = withVsixSmokeRoot(root, scratch => {
+                const result = vsixSmoke(scratch, vscode, vsix, plan, target)
+                // The extension host must write its own activation result.
+                return readFileSync(result, 'utf8') === 'activated' ? 'pass' : 'fail'
+            })
         } catch (error) {
             validation['vsix-install'] = 'fail'
             validation.reason = 'VS Code install or activation failed'

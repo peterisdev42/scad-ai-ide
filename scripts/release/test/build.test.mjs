@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { platform, tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { strToU8, strFromU8 } from 'fflate'
 import { cargoBuildArgs, frozenSubmodules, initializeStage } from '../build/build.mjs'
 import { migratedLegalAssets, releaseAssets } from '../build/assets.mjs'
 import { verifyVsix } from '../build/verify.mjs'
+import { withVsixSmokeRoot } from '../build/smoke.mjs'
 import { attempt, git, GitCommandError, sha256, writeJson } from '../common/io.mjs'
 import { digest } from '../common/schema.mjs'
 import { hostTarget, lspPath, targetNames, targets } from '../common/target-matrix.mjs'
@@ -19,6 +20,37 @@ function temp(t) {
     t.after(() => rmSync(root, { recursive: true, force: true }))
     return root
 }
+
+test('macOS activation uses a short unique profile even for deeply nested builds and cleans it up', { skip: platform() !== 'darwin' }, () => {
+    const deep = join(tmpdir(), 'long-checkout-'.repeat(15), 'profile')
+    let first, second
+    withVsixSmokeRoot(deep, root => {
+        first = root
+        assert.ok(Buffer.byteLength(join(root, 'profile', '1.14-main.sock')) <= 103)
+        assert.ok(existsSync(root))
+        writeFileSync(join(root, 'activated'), 'activated')
+        withVsixSmokeRoot(deep, other => {
+            second = other
+            assert.notEqual(other, root)
+            assert.ok(existsSync(other))
+        })
+        assert.equal(existsSync(second), false)
+        assert.equal(readFileSync(join(root, 'activated'), 'utf8'), 'activated')
+    })
+    assert.equal(existsSync(first), false)
+    let failed
+    assert.throws(() => withVsixSmokeRoot(deep, root => {
+        failed = root
+        throw new Error('activation failed')
+    }), /activation failed/)
+    assert.equal(existsSync(failed), false)
+})
+
+test('other hosts preserve the existing smoke workspace', () => {
+    for (const host of ['linux', 'win32']) {
+        assert.equal(withVsixSmokeRoot('original-workspace', root => root, host), 'original-workspace')
+    }
+})
 
 test('each target has a distinct Cargo triple and VSIX layout', async () => {
     const plan = fixturePlan()
