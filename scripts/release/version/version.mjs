@@ -1,9 +1,9 @@
 import { mkdirSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { assertCommit, git, readJson, requireRelease, writeJson } from '../common/io.mjs'
 import { digest, orderedTargets, validatePlan, marketScope, plannedMarkets } from '../common/schema.mjs'
 import { markets, targetNames } from '../common/target-matrix.mjs'
-import { assertMaintenance, gitTags, gitVersion, remoteFrozenPlans, repositoryFor, remoteReservation, reserveTag } from './git.mjs'
+import { assertMaintenance, gitTags, gitVersion, remoteFrozenPlans, repositoryFor } from './git.mjs'
 import { githubReleaseTags, marketHistory, validateMarketHistory } from './providers.mjs'
 import { inventory, resolveVersion } from './resolve.mjs'
 
@@ -103,51 +103,3 @@ export function verifyVersionPlan(root, plan, options) {
 }
 
 export const officialRemote = plan => `https://github.com/${plan.repository}.git`
-
-export async function reserveVersion(root, draft, options, productionPreflight = () => {}) {
-    validatePlan(draft)
-    requireRelease(draft.status === 'draft-unreserved', 'Reserve requires a draft')
-    const { status, offlineMock, ...plan } = draft
-    const scope = plannedMarkets(plan)
-    if (options.market !== undefined) requireRelease(marketScope(options.market).join() === scope.join(), 'Reservation market differs from frozen Plan', 4)
-    options = { ...options, market: scope.length === 2 ? 'all' : scope[0] }
-    const base = { dryRun: !options.apply, releaseId: plan.releaseId, tag: plan.tag, planSha256: digest(plan),
-        sourceCommit: plan.sourceCommit, offlineMock: Boolean(offlineMock) }
-    if (!options.apply) return base
-    requireRelease(!offlineMock && !options.offline && options.confirmRelease === plan.releaseId &&
-        options.out && basename(options.out) === 'release-plan.json', 'Reservation requires a live draft, --confirm-release and --out ending in release-plan.json')
-    verifyVersionPlan(root, draft, options)
-    requireRelease(extensionIdentity(root, options).publisher === plan.extension.publisher,
-        'Configure the authorized publisher before reserving')
-    const policy = productionPreflight({ creating: false })
-    const remote = officialRemote(plan)
-    let reserved = remoteReservation(remote, plan)
-    if (!reserved) {
-        const current = await versionStatus(root, options)
-        requireRelease(current.complete, 'Cannot reserve with incomplete remote history', 3)
-        requireRelease(!current.releases.some(item => item.version === plan.version || ['reserved', 'partial', 'conflict'].includes(item.status)),
-            'Resolve existing occupied, partial or reserved versions first', 4)
-        if (plan.maintenanceTag) {
-            requireRelease(current.releases.some(item => item.version === plan.maintenanceTag.slice(1) && item.status === 'occupied'),
-                'Stable hotfix base is not a completed release', 4)
-        }
-        const currentPolicy = productionPreflight({ creating: true })
-        if (policy?.mode === 'exception') {
-            requireRelease(currentPolicy.workflowCommit === policy.workflowCommit && currentPolicy.mode === policy.mode,
-                'Production policy changed before reserving', 4)
-        }
-        reserved = reserveTag(root, git(root, ['remote', 'get-url', 'origin'], 2), plan)
-    }
-    const directory = dirname(resolve(options.out))
-    const statePath = join(directory, 'release-state.json')
-    try {
-        mkdirSync(directory, { recursive: true })
-        writeJson(options.out, plan, { immutable: true })
-        writeJson(statePath, { schemaVersion: 1, releaseId: plan.releaseId, planSha256: digest(plan), sourceCommit: plan.sourceCommit,
-            tag: plan.tag, tagObject: reserved.tagObject, status: 'reserved' }, { immutable: true })
-    } catch {
-        return { ...base, status: 'reserved-incomplete', code: 5, remotePlan: reserved,
-            recovery: 'Retry with the same draft and another frozen output path' }
-    }
-    return { ...base, ...reserved, file: resolve(options.out), statePath }
-}
