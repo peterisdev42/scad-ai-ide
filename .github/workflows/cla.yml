@@ -1,0 +1,18 @@
+name: CLA Assistant
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, labeled, unlabeled]
+  issue_comment:
+    types: [created]
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+jobs:
+  cla:
+    uses: peterisdev42/cla-workflows/.github/workflows/cla.yml@12da44dac06a533e334649a8ffd65762d7ab327b
+    secrets:
+      CLA_STORAGE_TOKEN: ${{ secrets.CLA_STORAGE_TOKEN }}
