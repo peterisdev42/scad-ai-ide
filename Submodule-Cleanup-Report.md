@@ -33,7 +33,7 @@
 | 开发与 CI | `scripts/{build-lsp,prepare-lsp}.cjs`，`.github/workflows/{agent-parity,lsp-native}.yml`。前置指引明确初始化 LSP，Agent parity 加入同步测试，LSP 原生 CI 增加 Git 模块配置触发。 |
 | 指南 | `README.md`、`CONTRIBUTING.md`、`docs/{development-caches,preview-integration,release-system}.md`、`scripts/preview-sync/README.md`、`site/index.html` 和 Customizer Skill 的参考语法。 |
 
-`git diff --check bfc67c0 ba9891e` 返回 0。实现提交变更 30 个文件，完整 `git diff --stat` 和引用审计见验收日志。Preview 产品源码、同步基线、固定 OpenSCAD CI 与 Customizer 参考 fixture 逐字节相同。Runtime、Library、CLI 哈希和锁、根 GPLv3 许可、CLA、依赖锁、LSP 发布目标以及安全与 Customizer 修复沿用基线。
+`git diff --check bfc67c0 ba9891e` 返回 0。实现提交变更 30 个文件，完整 `git diff --stat` 和引用审计见验收日志。Preview 产品源码、同步基线、固定 OpenSCAD CI 与 Customizer 参考 fixture 逐字节相同。Runtime、Library、CLI 哈希和锁、根 GPLv3 许可、依赖锁、LSP 发布目标以及安全与 Customizer 修复沿用基线。
 
 ## 许可与同步
 
