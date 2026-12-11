@@ -116,6 +116,14 @@ jobs:
         run: |
           cd release
           shasum -a 256 -c SHA256SUMS.txt
+          shasum -a 256 -c BUILD-EVIDENCE-SHA256SUMS.txt
+          # Publish only the end-user packages and their public checksums.
+          packages=()
+          for target in darwin-arm64 darwin-x64 linux-x64 win32-x64; do
+            file="scad-ai-ide-$RELEASE_VERSION-$target.vsix"
+            test -f "$file"
+            packages+=("$file")
+          done
           tag="v$RELEASE_VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite it."
@@ -126,5 +134,5 @@ jobs:
           channel="$(node -p 'require("./release-plan.json").channel')"
           flags=(--latest=false)
           if [[ "$channel" == preview ]]; then flags+=(--prerelease); else flags=(--latest); fi
-          gh release create "$tag" ./*.vsix ./*.json SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "SCAD AI IDE $tag" --generate-notes "${flags[@]}"
+          gh release create "$tag" "${packages[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "SCAD AI IDE $tag" --generate-notes "${flags[@]}"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"

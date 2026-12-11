@@ -47,6 +47,13 @@ export function assembleManifest(plan, receipts, { packageOnly = false } = {}) {
         version: plan.version, channel: plan.channel, sourceCommit: plan.sourceCommit, artifacts }, plan)
 }
 
+// Public checksums must be usable with only the files attached to GitHub Release.
+export function publicChecksums(plan, manifest) {
+    validateArtifacts(manifest, plan)
+    return [...manifest.artifacts].sort((a, b) => a.file.localeCompare(b.file))
+        .map(item => item.sha256 + '  ' + item.file).join('\n') + '\n'
+}
+
 async function main() {
     const [command, ...args] = process.argv.slice(2)
     const { values: options } = parseArgs({ args, options: {
@@ -102,9 +109,9 @@ async function main() {
     const manifestPath = join(out, 'release-artifacts.json')
     writeJson(manifestPath, manifest, { immutable: true })
     await verifyRelease(root, plan, manifest, manifestPath, {})
-    const names = ['release-plan.json', 'release-artifacts.json', ...plan.targets.map(target => target + '.json'),
-        ...manifest.artifacts.map(item => item.file)].sort()
-    writeFileSync(join(out, 'SHA256SUMS.txt'), names.map(name =>
+    writeFileSync(join(out, 'SHA256SUMS.txt'), publicChecksums(plan, manifest), { flag: 'wx' })
+    const evidence = ['release-plan.json', 'release-artifacts.json', ...plan.targets.map(target => target + '.json')].sort()
+    writeFileSync(join(out, 'BUILD-EVIDENCE-SHA256SUMS.txt'), evidence.map(name =>
         sha256(readFileSync(join(out, name))) + '  ' + name).join('\n') + '\n', { flag: 'wx' })
 }
 

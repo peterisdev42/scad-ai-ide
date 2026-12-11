@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { makePlan, assembleManifest } from '../github-release.mjs'
+import { makePlan, assembleManifest, publicChecksums } from '../github-release.mjs'
 import { digest, artifactFilename } from '../common/schema.mjs'
 import { targetNames, targets } from '../common/target-matrix.mjs'
 const input = { manifest: { name: 'scad-ai-ide' }, version: '0.1.0', publisher: 'example',
@@ -24,7 +24,12 @@ test('assembly requires every native target, matching plan and successful runtim
                 'vsix-install': 'pass', machine: 'test', reason: '' },
         }],
     }]))
-    assert.equal(assembleManifest(plan, receipts).artifacts.length, 4)
+    const manifest = assembleManifest(plan, receipts)
+    assert.equal(manifest.artifacts.length, 4)
+    const lines = publicChecksums(plan, manifest).trimEnd().split('\n')
+    assert.equal(lines.length, 4)
+    assert.deepEqual(lines.map(line => line.split('  ')[1]).sort(), targetNames.map(target => artifactFilename(plan, target)).sort())
+    assert.ok(lines.every(line => /^[a-f0-9]{64}  .+\.vsix$/.test(line)))
     const target = targetNames[0]
     assert.throws(() => assembleManifest(plan, { ...receipts, [target]: undefined }))
     assert.throws(() => assembleManifest(plan, { ...receipts, [target]: { ...receipts[target], planSha256: 'b'.repeat(64) } }))
