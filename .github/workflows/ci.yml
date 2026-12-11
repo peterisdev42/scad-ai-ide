@@ -95,8 +95,8 @@ jobs:
       - run: node esbuild.js
       - run: xvfb-run -a npm run test:agents:host
   runtime:
-    name: OpenSCAD runtime (${{ matrix.os }})
-    needs: checks
+      name: OpenSCAD runtime (${{ matrix.os }})
+      needs: checks
       timeout-minutes: 30
       strategy:
           fail-fast: false

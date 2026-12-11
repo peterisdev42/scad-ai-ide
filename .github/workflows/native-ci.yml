@@ -159,8 +159,8 @@ jobs:
     with:
       runtime_smoke: true
   pinned-linux:
-    name: Optional pinned upstream Customizer differential
-    if: github.event_name == 'workflow_dispatch' && inputs.pinned_customizer
+      name: Optional pinned upstream Customizer differential
+      if: github.event_name == 'workflow_dispatch' && inputs.pinned_customizer
       runs-on: ubuntu-24.04
       timeout-minutes: 45
       env:
