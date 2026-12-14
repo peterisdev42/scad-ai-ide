@@ -1,21 +1,23 @@
-name: GitHub Release
-run-name: Package v${{ inputs.version }} from ${{ github.sha }}
+name: Build Release
+run-name: Build Release v${{ inputs.version }} from ${{ github.sha }}
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Extension version (odd minor = preview; even minor = stable)'
+        description: 'Version to build and publish; approved first Preview is 0.1.1'
         type: string
         required: true
+        default: '0.1.1'
       publisher:
-        description: 'Your actual VS Code / Open VSX publisher ID'
+        description: 'VSIX Publisher ID; confirmed project publisher is PeterIsDev'
         type: string
         required: true
+        default: 'PeterIsDev'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: github-release-${{ inputs.version }}
+  group: build-release-${{ inputs.version }}
   cancel-in-progress: false
 env:
   RELEASE_VERSION: ${{ inputs.version }}

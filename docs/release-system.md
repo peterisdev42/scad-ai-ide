@@ -1,4 +1,4 @@
-# GitHub Release and VSIX packaging
+# Build Release and VSIX packaging
 
 GitHub Releases are the distribution handoff. Marketplace uploads are manual; no Marketplace token, OIDC, publisher repository variable or publishing environment is required. Use the actual publisher ID you control so the VSIX identity remains consistent across releases. Do not use a placeholder for a distributable package.
 
@@ -15,8 +15,8 @@ npm run package:vsix -- --version 0.1.0 --publisher YOUR_PUBLISHER_ID
 
 ## GitHub Actions
 
-1. Open Actions → GitHub Release → Run workflow on main.
-2. Enter the exact unused version (without v) and your actual publisher ID. This is an explicit release request; ordinary pushes do not publish.
+1. Open Actions → Build Release → Run workflow on main (workflow file: `.github/workflows/build-release.yml`).
+2. The approved first Preview is prefilled as version `0.1.1` and publisher `PeterIsDev`. Run the workflow with these values; ordinary pushes do not publish.
 3. The workflow requires successful CI and Native CI runs for the exact main commit. Both run on main pushes and can be manually dispatched. Missing, failed or unfinished runs block publication; no old or unrelated commit can substitute. It creates the common frozen plan, invokes the reusable native build matrix in package-only mode, and verifies all four VSIX files and checksums. Runtime checks are explicitly recorded as not-run in release receipts; native LSP CLI/stdio and real VS Code installation/activation run in Native CI, automatically on main pushes and relevant pull requests or on manual dispatch. No duplicate test suite, VS Code download or extension-host launch is performed by Release.
 4. Only the final job has contents: write. It creates a new tag at the workflow source commit and a draft GitHub Release, attaches only the four original platform VSIX packages and SHA256SUMS.txt, then publishes it. The public checksum file covers only the four VSIX files. The plan, manifest, receipts and their separate BUILD-EVIDENCE-SHA256SUMS.txt remain in Actions Artifacts, not Release Assets. Preview is marked prerelease; Stable is eligible for latest. No existing tag or release is overwritten.
 5. Download the correct VSIX from GitHub Releases and manually upload it to Microsoft Marketplace and/or Open VSX as appropriate. Check both marketplaces for version availability before requesting a release; GitHub intentionally does not query their history.
@@ -27,4 +27,4 @@ Automatic Marketplace workflows, dispatch, trusted publishing, upload recovery a
 
 ## Workflow ownership
 
-CI owns static checks, cross-platform contract tests, panel and Extension Host tests, and locked OpenSCAD CLI Customizer/library/CAD runtime tests (with optional live Registry checks). Native CI owns Rust tests, stdio, a separate RustSec audit, installed-package smoke tests and an opt-in pinned upstream Customizer differential job. Native CI and GitHub Release invoke the same read-only reusable native build workflow. Website builds and validates one artifact before its separately permissioned main-only deployment. CLA remains isolated. Historical standalone runtime, LSP, VSIX and pinned diagnostic workflow entry points are retired; their useful jobs are retained. After deleting Actions run history, manually dispatch CI and Native CI on main again before publishing.
+CI owns static checks, cross-platform contract tests, panel and Extension Host tests, and locked OpenSCAD CLI Customizer/library/CAD runtime tests (with optional live Registry checks). Native CI owns Rust tests, stdio, a separate RustSec audit, installed-package smoke tests and an opt-in pinned upstream Customizer differential job. Native CI and Build Release invoke the same read-only reusable native build workflow. Website builds and validates one artifact before its separately permissioned main-only deployment. CLA remains isolated. Historical standalone runtime, LSP, VSIX and pinned diagnostic workflow entry points are retired; their useful jobs are retained. After deleting Actions run history, manually dispatch CI and Native CI on main again before publishing.
