@@ -1,3 +1,4 @@
+# Operational note: this no-behavior-change edit revalidates CI, Native CI, and Pages after Actions run-history cleanup (2026-12-14).
 name: Website
 on:
   push:
