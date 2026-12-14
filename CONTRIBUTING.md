@@ -4,7 +4,7 @@
 
 Read the [CLA v1.0 in Chinese](CLA.md) ([English reference](CLA.en.md)) and the [privacy notice v1.0](CLA-PRIVACY.md) ([English reference](CLA-PRIVACY.en.md)) before submitting a copyrightable contribution. The Chinese agreement controls. Before opening a PR or signing, contact **peterisdev@proton.me** privately if identity disclosure, additional authorization or separate privacy consent is needed, and complete any applicable prior requirements. Do not submit a signing declaration until the Project Owner has opened signing for the exact version and all applicable preconditions have been met. A passing automated check alone does not authorize a merge. Bug reports, suggestions, ordinary discussion, use and forks under the public license do not require CLA acceptance.
 
-The signing tool is the unmodified, pinned StepSecurity Contributor Assistant Action. Once signing is opened, use the exact declaration naming SCAD AI IDE and the full commit SHA of the approved agreement. The acceptance comment remains public. The Action stores signature metadata in the `scad-ai-ide` branch of a private records repository under `signatures/<approved SHA>/cla.json`, accessible to authorized people only. A maintainer verifies identity, rights and complete authorization before merging.
+The signing tool is the unmodified, pinned StepSecurity Contributor Assistant Action. A separately maintained reusable workflow adapter validates the caller, event, approved version, commit coverage and declaration lifecycle before invoking the upstream Action. Once signing is opened, use the exact declaration naming SCAD AI IDE and the full commit SHA of the approved agreement. The acceptance comment remains public. The Action stores signature metadata in the `scad-ai-ide` branch of a private records repository under `signatures/<approved SHA>/cla.json`, accessible to authorized people only. A maintainer verifies identity, rights and complete authorization before merging.
 
 ### Maintainer activation and review
 
@@ -14,7 +14,4 @@ The signing tool is the unmodified, pinned StepSecurity Contributor Assistant Ac
 4. Before merging, review the latest PR commits and all actual rights holders, including co-authors, bots, unlinked authors, and PR openers who contributed. The upstream Action reads at most the first 100 commits and does not establish full author coverage; review larger or ambiguous PRs independently or hold them. Verify each applicable signature record, original comment, account ID, approved document SHA, privacy requirements and current successful run. Review source, third-party and corporate rights. If anything is missing or disputed, do not merge.
 5. Back up authorization evidence and approved agreement versions securely. Do not edit signature JSON by hand. Administrator bypass of the repository Ruleset is intentionally permitted; using that GitHub control does not create a CLA signature record or prove contributor acceptance. Handle changes, withdrawal, correction and deletion requests under applicable law.
 
-No custom CLA validation code or modified upstream Action is deployed. The privileged workflow never checks out or executes external PR code.
-
-
-For development instructions, see [main CONTRIBUTING.md](https://github.com/peterisdev42/scad-ai-ide/blob/main/CONTRIBUTING.md).
+The privileged reusable workflow does not check out or execute external PR code. The upstream StepSecurity Action remains unmodified and pinned to a full commit SHA.
