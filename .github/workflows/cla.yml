@@ -13,6 +13,6 @@ permissions:
   statuses: write
 jobs:
   cla:
-    uses: peterisdev42/cla-workflows/.github/workflows/cla.yml@192f4de4c26fc57dfba9f6d77bea696fdc2d2213
+    uses: peterisdev42/cla-workflows/.github/workflows/cla.yml@1a245faab15b3f78663b67fd867f055b2eda315c
     secrets:
       CLA_STORAGE_TOKEN: ${{ secrets.CLA_STORAGE_TOKEN }}
