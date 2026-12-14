@@ -1,5 +1,5 @@
 name: Build Release
-run-name: Build Release v${{ inputs.version || 'release-request' }} from ${{ github.sha }}
+run-name: Build Release ${{ inputs.version && format('v{0}', inputs.version) || 'explicit request' }} from ${{ github.sha }}
 on:
   workflow_dispatch:
     inputs:
@@ -76,7 +76,7 @@ jobs:
           const request = JSON.parse(readFileSync('.github/release-request.json', 'utf8'))
           const version = String(request.version ?? '')
           const publisher = String(request.publisher ?? '')
-          if (!/^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/.test(version)) throw new Error('Invalid release request version')
+          if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) throw new Error('Invalid release request version')
           if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,99}$/.test(publisher)) throw new Error('Invalid release request publisher')
           console.log(`RELEASE_VERSION=${version}`)
           console.log(`RELEASE_PUBLISHER=${publisher}`)
