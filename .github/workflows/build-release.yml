@@ -150,7 +150,7 @@ jobs:
           shasum -a 256 -c BUILD-EVIDENCE-SHA256SUMS.txt
           # Publish only the end-user packages and their public checksums.
           packages=()
-          version="$(node -p 'require(\"./release-plan.json\").version')"
+          version="$(node -p 'require("./release-plan.json").version')"
           for target in darwin-arm64 darwin-x64 linux-x64 win32-x64; do
             file="scad-ai-ide-$version-$target.vsix"
             test -f "$file"
