@@ -1,6 +1,6 @@
 # SCAD AI IDE
 
-> Independent open-source OpenSCAD development environment inside VS Code for humans and AI agents. Source-first development preview.
+> Independent open-source OpenSCAD development environment inside VS Code for humans and AI agents. Available from the Visual Studio Code Marketplace.
 
 ## Capabilities
 - [Runtime management](https://peterisdev42.github.io/scad-ai-ide/#runtime-management): Discover, install and select OpenSCAD CLI versions from one workspace. Use an existing executable, an available build or a local archive; switch between installed versions without manually assembling a toolchain. Availability depends on platform and runtime build.
@@ -16,7 +16,8 @@
 - [SCAD Registry](https://peterisdev42.github.io/scad-registry/): Companion OpenSCAD library catalog and commit-pinned metadata.
 - [Product manifest](https://peterisdev42.github.io/scad-ai-ide/product.json)
 - [Comparison](https://peterisdev42.github.io/scad-ai-ide/#comparison)
-- [Getting started](https://peterisdev42.github.io/scad-ai-ide/#getting-started)
+- [Installation guide](https://peterisdev42.github.io/scad-ai-ide/#getting-started): Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install. [Open the VS Code Marketplace listing](https://marketplace.visualstudio.com/items?itemName=peterisdev42.scad-ai-ide).
+- [Download Visual Studio Code](https://code.visualstudio.com/Download)
 - [Status](https://peterisdev42.github.io/scad-ai-ide/#status)
 - [Source and license](https://github.com/peterisdev42/scad-ai-ide)
 
