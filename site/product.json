@@ -3,7 +3,7 @@
   "canonical": "https://peterisdev42.github.io/scad-ai-ide/",
   "sourceCommit": "e633bf7761b5c872c25cc9d32983560b6135f80c",
   "license": "GPL-3.0",
-  "distribution": "source-first development preview; no official Marketplace listing or release installer",
+  "distribution": "available on the Visual Studio Code Marketplace; no separate GitHub Release installer required for extension installation",
   "agentToolCounts": {
     "tools": 53,
     "skills": 12,
@@ -251,7 +251,7 @@
     },
     {
       "question": "Can I install it from the Marketplace today?",
-      "answer": "No. It is a source-first development preview, with no official Marketplace entry or GitHub Release installer at this audited revision."
+      "answer": "Yes. Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install. You can also open its Marketplace listing directly."
     },
     {
       "question": "What are the requirements?",
