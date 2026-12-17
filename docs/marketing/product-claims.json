@@ -176,16 +176,17 @@
     },
     {
       "id": "distribution",
-      "claim": "The extension is available to run from source; there is no current official Marketplace listing or GitHub Release installer.",
+      "claim": "The extension is available from the official Visual Studio Code Marketplace.",
       "status": "implemented_acceptance_ongoing",
       "audience": "all",
       "evidence": [
         "README.md"
       ],
       "qualifications": [
-        "VS Code >=1.140.0, Node.js 24, npm and Git are required; building LSP may require Rust/Cargo."
+        "Install through VS Code Extensions or open the Marketplace listing directly.",
+        "Source development and local LSP builds may still require developer tooling."
       ],
-      "lastReviewed": "2026-11-23"
+      "lastReviewed": "2026-12-17"
     },
     {
       "id": "license",
