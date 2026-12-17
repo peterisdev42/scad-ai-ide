@@ -16,7 +16,7 @@
 - [SCAD Registry](https://peterisdev42.github.io/scad-registry/): Companion OpenSCAD library catalog and commit-pinned metadata.
 - [Product manifest](https://peterisdev42.github.io/scad-ai-ide/product.json)
 - [Comparison](https://peterisdev42.github.io/scad-ai-ide/#comparison)
-- [Installation guide](https://peterisdev42.github.io/scad-ai-ide/#getting-started): Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install. [Open the VS Code Marketplace listing](https://marketplace.visualstudio.com/items?itemName=peterisdev42.scad-ai-ide).
+- [Installation guide](https://peterisdev42.github.io/scad-ai-ide/#getting-started): Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install. [Open the VS Code Marketplace listing](https://marketplace.visualstudio.com/items?itemName=PeterIsDev.scad-ai-ide).
 - [Download Visual Studio Code](https://code.visualstudio.com/Download)
 - [Status](https://peterisdev42.github.io/scad-ai-ide/#status)
 - [Source and license](https://github.com/peterisdev42/scad-ai-ide)
