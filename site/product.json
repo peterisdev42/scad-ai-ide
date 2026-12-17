@@ -251,7 +251,7 @@
     },
     {
       "question": "Can I install it from the Marketplace today?",
-      "answer": "Yes. Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install. You can also open its Marketplace listing directly."
+      "answer": "Yes. Download Visual Studio Code, open Extensions, search for SCAD AI IDE and click Install."
     },
     {
       "question": "What are the requirements?",
