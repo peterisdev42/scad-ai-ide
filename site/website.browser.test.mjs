@@ -40,6 +40,13 @@ test('marketing website: responsive layout, every FAQ, theme, navigation and dow
     assert.equal(await page.locator('.main-nav a[href="https://peterisdev42.github.io/scad-registry/"]').count(),1);
     const cta=page.locator('.hero-ctas a[href="#demo"]');
     assert.equal(await cta.textContent(),'Try the 3D Demo');
+    assert.equal(await page.locator('.hero-ctas a').first().getAttribute('href'),'#getting-started');
+    assert.equal(await page.locator('.hero-ctas a').first().textContent(),'Installation guide');
+    assert.equal(await page.locator('.install-step').count(),2);
+    assert.equal(await page.locator('.install-visual img').getAttribute('src'),'./assets/install-extension-guide.svg');
+    assert.equal(await page.locator('.install-step').nth(1).locator('strong').last().textContent(),'Install');
+    const installBounds=await page.locator('.install-visual').boundingBox();
+    assert.ok(installBounds&&installBounds.width>0,'installation illustration must render');
     assert.equal(await cta.locator('*').count(),0);
     assert.equal(await cta.evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
     if(process.env.PAGES_ROOT)assert.equal(await page.locator('head link[rel="stylesheet"]').count(),1);
