@@ -101,3 +101,42 @@
   .nav-shell { column-gap: var(--space-4); }
   .nav-actions { gap: var(--space-4); }
 }
+
+
+/* Installation guide: keep the two actions readable and prevent controls from
+   colliding with copy at desktop, tablet and narrow mobile widths. */
+.hero-ctas > a { min-height: var(--size-control); }
+.install-steps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: var(--stroke) solid var(--color-border); }
+.install-step { min-width: 0; padding: var(--space-32) var(--space-40); border-bottom: var(--stroke) solid var(--color-border); }
+.install-step + .install-step { border-left: var(--stroke) solid var(--color-border); }
+.install-step .eyebrow { margin-bottom: var(--space-12); }
+.install-step h3,.install-after h3 { font: var(--heading-24); letter-spacing: var(--heading-24-tracking); margin-bottom: var(--space-12); }
+.install-step p,.install-after p { max-width: 58ch; }
+.install-step kbd { display: inline-block; padding: 1px var(--space-8); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-4); background: var(--color-surface); font: var(--mono-12); white-space: nowrap; }
+.install-step-note { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-20); color: var(--color-muted); font: var(--copy-13); }
+.install-step-number { display: grid; place-items: center; flex: 0 0 var(--space-28); width: var(--space-28); height: var(--space-28); border: var(--stroke) solid var(--color-border); border-radius: 50%; color: var(--color-text); font: var(--mono-12); }
+.install-visual { margin: var(--space-32) var(--space-40) 0; padding: var(--space-20); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-8); background: var(--color-surface); }
+.install-visual img { display: block; width: 100%; height: auto; }
+.install-visual figcaption { padding-top: var(--space-12); color: var(--color-muted); text-align: center; font: var(--copy-13); }
+.install-after { display: flex; align-items: center; justify-content: space-between; gap: var(--space-24); margin: var(--space-32) var(--space-40) 0; padding: var(--space-24); border: var(--stroke) solid var(--color-border); background: var(--color-surface); }
+.install-after > div { min-width: 0; }
+.install-after h3 { margin-bottom: var(--space-8); }
+.install-after .geist-button { flex: 0 0 auto; }
+.install-resources { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-8) var(--space-24); padding: var(--space-20) var(--space-40) var(--space-28); }
+.install-resources p { margin: 0; }
+@media (max-width: 900px) {
+  .install-step { padding: var(--space-28); }
+  .install-visual { margin-inline: var(--space-28); }
+  .install-after { margin-inline: var(--space-28); }
+  .install-resources { padding-inline: var(--space-28); }
+}
+@media (max-width: 680px) {
+  .install-steps { grid-template-columns: minmax(0,1fr); }
+  .install-step { padding: var(--space-24) var(--space-20); }
+  .install-step + .install-step { border-left: 0; }
+  .install-visual { margin: var(--space-20) var(--space-20) 0; padding: var(--space-8); }
+  .install-visual figcaption { padding: var(--space-12) var(--space-8) var(--space-4); }
+  .install-after { align-items: flex-start; flex-direction: column; margin: var(--space-20) var(--space-20) 0; padding: var(--space-20); }
+  .install-after .geist-button { width: 100%; }
+  .install-resources { align-items: flex-start; flex-direction: column; padding: var(--space-20); }
+}
