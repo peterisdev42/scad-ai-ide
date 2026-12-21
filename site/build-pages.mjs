@@ -27,7 +27,7 @@ for(const path of ['assets','favicon.svg','product.json','llms.txt','sitemap.xml
 
 const imports=[...(await read('geist/index.css')).matchAll(/@import "\.\/([^"]+)";/g)].map(m=>'geist/'+m[1])
 if(imports.length!==9)throw Error('Unexpected Geist module graph')
-const cssSource=(await Promise.all([...imports,'components/diagrams.css','styles.css'].map(read))).join('\n').replaceAll('../assets/fonts/','./fonts/')
+const cssSource=(await Promise.all([...imports,'components/diagrams.css','components/install-guide.css','styles.css'].map(read))).join('\n').replaceAll('../assets/fonts/','./fonts/')
 const css=(await transform(cssSource,{loader:'css',minify:true,target:'es2022',legalComments:'none'})).code
 const cssPath='assets/site.'+hash(css).slice(0,16)+'.css'
 await write(cssPath,css)
@@ -50,7 +50,7 @@ const releasePath='demo/releases/'+release
 for(const path of runtime)await copy(path,releasePath+'/'+path)
 const demoPath='./'+releasePath+'/demo/generated/workbench/index.html'
 let html=await read('index.html')
-const originalStyles=['geist/index.css','components/diagrams.css','styles.css'].map(path=>'<link rel="stylesheet" href="./'+path+'">')
+const originalStyles=['geist/index.css','components/diagrams.css','components/install-guide.css','styles.css'].map(path=>'<link rel="stylesheet" href="./'+path+'">')
 for(const tag of originalStyles)if(!html.includes(tag))throw Error('Missing stylesheet '+tag)
 html=html.replace(originalStyles[0],'<link rel="stylesheet" href="./'+cssPath+'">')
 for(const tag of originalStyles.slice(1))html=html.replace(tag,'')
