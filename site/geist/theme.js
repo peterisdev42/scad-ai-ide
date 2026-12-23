@@ -7,6 +7,7 @@
   function apply(value) {
     const theme = normalize(value);
     root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-light][data-theme-dark]').forEach(image => { image.src = theme === 'dark' ? image.dataset.themeDark : image.dataset.themeLight; });
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = theme === "dark" ? "#000000" : "#ffffff";
     const toggle = document.querySelector("[data-theme-toggle]");
