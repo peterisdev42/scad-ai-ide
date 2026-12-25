@@ -1,4 +1,3 @@
-# Operational note: this no-behavior-change edit revalidates CI, Native CI, and Pages after Actions run-history cleanup (2026-12-14).
 name: Website
 on:
   push:
@@ -59,6 +58,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Verify original screenshot resources before building
+        run: node --test site/screenshots.test.mjs
       - name: Install locked build dependencies
         run: npm ci --ignore-scripts
       - name: Test shared 3MF studio appearance

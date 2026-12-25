@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import test from 'node:test';
 const root=process.env.PAGES_ROOT?resolve(process.env.PAGES_ROOT):fileURLToPath(new URL('.',import.meta.url));
 const prefix='/scad-ai-ide/';
-const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.json':'application/json','.txt':'text/plain','.xml':'application/xml','.scad':'text/plain'};
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.json':'application/json','.txt':'text/plain','.xml':'application/xml','.scad':'text/plain'};
 test('marketing website: responsive layout, every FAQ, theme, navigation and downloads', {timeout:120000},async()=>{
   const server=createServer(async(req,res)=>{
     try {
@@ -43,7 +43,7 @@ test('marketing website: responsive layout, every FAQ, theme, navigation and dow
     assert.equal(await page.locator('.hero-ctas a').first().getAttribute('href'),'#getting-started');
     assert.equal(await page.locator('.hero-ctas a').first().textContent(),'Installation guide');
     assert.equal(await page.locator('.install-step').count(),2);
-    assert.equal(await page.locator('.install-visual img').getAttribute('src'),'./assets/install-extension-guide.svg');
+    assert.equal(await page.locator('.install-visual img').getAttribute('src'),'./assets/marketplace-light.webp');
     assert.equal(await page.locator('.install-step').nth(1).locator('strong').last().textContent(),'Install');
     const installBounds=await page.locator('.install-visual').boundingBox();
     assert.ok(installBounds&&installBounds.width>0,'installation illustration must render');
@@ -54,9 +54,22 @@ test('marketing website: responsive layout, every FAQ, theme, navigation and dow
     await page.evaluate(async()=>{await document.fonts.load('400 16px Geist');await document.fonts.load('400 13px "Geist Mono"');await document.fonts.ready});
     assert.ok(await page.evaluate(()=>[...document.fonts].some(f=>f.family==='Geist'&&f.status==='loaded')));
     assert.ok(await page.evaluate(()=>[...document.fonts].some(f=>f.family.replaceAll('"','')==='Geist Mono'&&f.status==='loaded')));
+    async function verifyScreenshots(target,mode) {
+      const screenshots=target.locator('img[data-theme-light][data-theme-dark]');
+      assert.equal(await screenshots.count(),3);
+      for(const [i,name] of ['marketplace','preview','marketplace'].entries()){
+        const image=screenshots.nth(i);
+        assert.equal(await image.getAttribute('src'),'./assets/'+name+'-'+mode+'.webp');
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(img=>img.decode());
+        const size=await image.evaluate(img=>[img.naturalWidth,img.naturalHeight]);
+        assert.deepEqual(size,[2048,1335],name+' '+mode+' must decode at original resolution');
+      }
+    }
     for (const mode of ['light','dark']) {
       if(await page.locator('html').getAttribute('data-theme')!==mode)await theme.click();
       assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),mode==='light'?'rgb(255, 255, 255)':'rgb(0, 0, 0)');
+      await verifyScreenshots(page,mode);
       for (const width of [320,390,680,768,900,1024,1440]) {
         await page.setViewportSize({width,height:960});
         const report=await page.evaluate(()=>{
@@ -127,8 +140,10 @@ test('marketing website: responsive layout, every FAQ, theme, navigation and dow
     await persisted.waitForFunction(()=>Math.abs(document.getElementById('comparison').getBoundingClientRect().top-document.querySelector('.site-header').getBoundingClientRect().bottom)<=1);
     await persisted.goto(url);
     assert.equal(await persisted.locator('html').getAttribute('data-theme'),'dark');
+    await verifyScreenshots(persisted,'dark');
     await theme.click();
     await persisted.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+    await verifyScreenshots(persisted,'light');
     await persisted.close();
     const scrolled=await context.newPage();
     await scrolled.goto(url);

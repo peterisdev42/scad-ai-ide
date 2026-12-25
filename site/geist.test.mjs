@@ -31,9 +31,15 @@ test('all local color families have ten steps in both themes', () => {
 function themeHarness(saved, blocked=false) {
   let value=saved, click, ready, storage; const root={dataset:{theme:'light'}};
   const meta={content:''}, toggle={title:'',setAttribute(k,v){this[k]=v},addEventListener(k,f){click=f}};
-  const ctx={document:{documentElement:root,querySelector(s){return s.includes('meta')?meta:toggle},addEventListener(k,f){ready=f}},window:{addEventListener(k,f){storage=f}},localStorage:{getItem(){if(blocked)throw Error('blocked');return value},setItem(k,v){if(blocked)throw Error('blocked');value=v}}};
-  runInNewContext(read('./geist/theme.js'),ctx);ready();
-  return {root,meta,toggle,click:()=>click(),storage:event=>storage(event),saved:()=>value};
+  const images=['marketplace','preview','marketplace'].map(name=>({
+    src:'./assets/'+name+'-light.webp',
+    dataset:{themeLight:'./assets/'+name+'-light.webp',themeDark:'./assets/'+name+'-dark.webp'},
+    getAttribute(k){return this[k]},setAttribute(k,v){this[k]=v}
+  }));
+  let bodyReady=false;
+  const ctx={document:{documentElement:root,querySelector(s){return s.includes('meta')?meta:toggle},querySelectorAll(s){assert.equal(s,'img[data-theme-light][data-theme-dark]');return bodyReady?images:[]},addEventListener(k,f){ready=f}},window:{addEventListener(k,f){storage=f}},localStorage:{getItem(){if(blocked)throw Error('blocked');return value},setItem(k,v){if(blocked)throw Error('blocked');value=v}}};
+  runInNewContext(read('./geist/theme.js'),ctx);bodyReady=true;ready();
+  return {root,meta,toggle,images,click:()=>click(),storage:event=>storage(event),saved:()=>value};
 }
 test('first visit, persistence, invalid storage, blocked storage and cross-tab sync',()=>{
   const h=themeHarness(null);assert.equal(h.root.dataset.theme,'light');assert.equal(h.meta.content,'#ffffff');
@@ -42,6 +48,15 @@ test('first visit, persistence, invalid storage, blocked storage and cross-tab s
   h.storage({key:'scad-theme',newValue:'light'});assert.equal(h.root.dataset.theme,'light');
   assert.equal(themeHarness('invalid').root.dataset.theme,'light');
   const b=themeHarness(null,true);b.click();assert.equal(b.root.dataset.theme,'dark');
+});
+test('all real screenshots follow first visit, stored theme, toggles and cross-tab updates',()=>{
+  const assertImages=(h,mode)=>{for(const image of h.images)assert.equal(image.src,image.dataset[mode==='dark'?'themeDark':'themeLight'])};
+  const light=themeHarness(null);assertImages(light,'light');
+  light.click();assertImages(light,'dark');
+  const dark=themeHarness('dark');assertImages(dark,'dark');
+  dark.storage({key:'scad-theme',newValue:'light'});assertImages(dark,'light');
+  dark.storage({key:null,newValue:null});assertImages(dark,'light');
+  const blocked=themeHarness(null,true);assertImages(blocked,'light');blocked.click();assertImages(blocked,'dark');
 });
 test('build stages official WOFF2 fonts and their license',()=>{
   const fontCss=read('./geist/fonts.css');

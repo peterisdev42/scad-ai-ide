@@ -7,7 +7,12 @@
   function apply(value) {
     const theme = normalize(value);
     root.dataset.theme = theme;
-    document.querySelectorAll('[data-theme-light][data-theme-dark]').forEach(image => { image.src = theme === 'dark' ? image.dataset.themeDark : image.dataset.themeLight; });
+    // The head script establishes the stored theme before the body is parsed;
+    // DOMContentLoaded applies it to all screenshots, including lazy images.
+    for (const image of document.querySelectorAll("img[data-theme-light][data-theme-dark]")) {
+      const src = theme === "dark" ? image.dataset.themeDark : image.dataset.themeLight;
+      if (image.getAttribute("src") !== src) image.setAttribute("src", src);
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = theme === "dark" ? "#000000" : "#ffffff";
     const toggle = document.querySelector("[data-theme-toggle]");

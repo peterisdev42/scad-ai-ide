@@ -29,3 +29,14 @@ test('publish only optimized, content-versioned runtime and SEO files',()=>{
   assert.equal((html.match(/<details class="geist-collapse">/g)||[]).length,20)
   assert.equal((html.match(/class="capability geist-grid"/g)||[]).length,8)
 })
+
+test('optimized Pages artifact preserves the four original screenshots byte for byte',()=>{
+  for(const name of ['marketplace-light','marketplace-dark','preview-light','preview-dark']){
+    const path='assets/'+name+'.webp';
+    assert.deepEqual(readFileSync(resolve(out,path)),readFileSync(new URL('./'+path,import.meta.url)),path);
+  }
+  const html=read('index.html');
+  assert.equal((html.match(/data-theme-light="/g)||[]).length,3);
+  assert.equal((html.match(/data-theme-dark="/g)||[]).length,3);
+  assert.doesNotMatch(html,/install-extension-guide\.svg/);
+});
